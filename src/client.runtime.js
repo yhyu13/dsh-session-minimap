@@ -4,9 +4,13 @@ var HOST_ID = 'dsh-session-minimap';
 var GLOBAL_STYLE_ID = 'dsh-session-minimap-global-style';
 var NATIVE_ATTR = 'data-dsh-session-minimap-native-rail';
 var COLLAPSE_KEY = 'dsh-session-minimap:collapsed';
-var MIN_HEIGHT = 34;
+var DOCK_KEY = 'dsh-session-minimap:dock';
+var MIN_HEIGHT = 64;
 var GAP = 4;
 var PREVIEW_LIMIT = 160;
+var PANEL_WIDTH = 244;
+var COLLAPSED_WIDTH = 148;
+var DOCK_EDGE = 40;
 var STYLE_TEXT = __STYLE_JSON__;
 
 function esc(value) {
@@ -22,29 +26,37 @@ function detectStrings() {
   var zh = lang.indexOf('zh') === 0;
   if (zh) {
     return {
-      title: '会话地图', count: function (n) { return n + ' 轮'; }, empty: '暂无对话轮次',
+      lang: 'zh', title: '会话地图', count: function (n) { return n + ' 轮'; }, empty: '暂无对话轮次',
       collapse: '折叠地图', expand: '展开地图', startLabel: '开头', endLabel: '结尾',
-      jumpStart: function (n) { return '跳转到第 ' + n + ' 轮开头'; },
-      jumpEnd: function (n) { return '跳转到第 ' + n + ' 轮结尾'; },
+      jumpStart: function (n, t) { return '跳转到第 ' + n + ' 轮开头' + (t && t !== '未标注' ? '（' + t + ' 开始）' : '（时间未标注）'); },
+      jumpEnd: function (n, t) { return '跳转到第 ' + n + ' 轮结尾' + (t && t !== '未标注' ? '（' + t + ' 结束）' : '（时间未标注）'); },
       turnLabel: function (n) { return '第 ' + n + ' 轮'; },
-      promptLabel: '提问', responseLabel: '回复', tipHint: '上沿 = 开头 · 下沿 = 结尾',
-      noPrompt: '（无文字提问）', emptyPreview: '（无文字预览）', navLabel: '会话地图', partialHint: '仅已加载轮次 · 上=开头 下=结尾'
+      promptLabel: 'YOU', responseLabel: 'REPLY', tipHint: '悬停看时间与预览 · 上沿=开始 下沿=结尾',
+      noPrompt: '（无文字提问）', emptyPreview: '（无文字预览）', navLabel: '会话地图', partialHint: '仅已加载轮次 · 上=开头 下=结尾',
+      youBar: 'YOU · 对话开始', replyBar: 'REPLY · 对话结束',
+      youHint: '上沿 = 开头 · 点击跳到这一轮起点', replyHint: '下沿 = 结尾 · 点击跳到这一轮终点',
+      noTime: '未标注', duration: function (t) { return '耗时 ' + t; },
+      dock: '切换停靠位置（右侧 / 左侧 / 浮动）', dragLabel: function (mode, next) { var names = { right: '右侧', left: '左侧', float: '浮动' }; return '停靠：' + (names[mode] || '右侧') + ' · 点击切换到' + (names[next] || '左侧'); }, dragHint: '拖动标题栏移动 · 靠近左右边缘松手停靠'
     };
   }
   return {
-    title: 'Session Map', count: function (n) { return n + (n === 1 ? ' turn' : ' turns'); }, empty: 'No turns yet',
+    lang: 'en', title: 'Session Map', count: function (n) { return n + (n === 1 ? ' turn' : ' turns'); }, empty: 'No turns yet',
     collapse: 'Collapse map', expand: 'Expand map', startLabel: 'START', endLabel: 'END',
-    jumpStart: function (n) { return 'Jump to start of turn ' + n; },
-    jumpEnd: function (n) { return 'Jump to end of turn ' + n; },
+    jumpStart: function (n, t) { return 'Jump to start of turn ' + n + (t && t !== 'no time' ? ' (' + t + ' start)' : ' (time unlabeled)'); },
+    jumpEnd: function (n, t) { return 'Jump to end of turn ' + n + (t && t !== 'no time' ? ' (' + t + ' end)' : ' (time unlabeled)'); },
     turnLabel: function (n) { return 'Turn ' + n; },
-    promptLabel: 'YOU', responseLabel: 'REPLY', tipHint: 'Top edge = start · Bottom edge = end',
-    noPrompt: '(no text prompt)', emptyPreview: '(no preview)', navLabel: 'Session mini map', partialHint: 'Loaded turns only · Top=start Bottom=end'
+    promptLabel: 'YOU', responseLabel: 'REPLY', tipHint: 'Hover for times & preview · Top=start Bottom=end',
+    noPrompt: '(no text prompt)', emptyPreview: '(no preview)', navLabel: 'Session mini map', partialHint: 'Loaded turns only · Top=start Bottom=end',
+    youBar: 'YOU · START', replyBar: 'REPLY · END',
+    youHint: 'Top edge = start · click to jump to turn start', replyHint: 'Bottom edge = end · click to jump to turn end',
+    noTime: 'no time', duration: function (t) { return 'duration ' + t; },
+    dock: 'Cycle dock position (right / left / float)', dragLabel: function (mode, next) { var names = { right: 'right dock', left: 'left dock', float: 'floating' }; return 'Dock: ' + (names[mode] || 'right dock') + ' · click for ' + (names[next] || 'left dock'); }, dragHint: 'Drag header to move · release near left/right edge to dock'
   };
 }
 
 function isEditable(target) {
   if (!target || !target.closest) return false;
-  return Boolean(target.closest('input, textarea, select, [contenteditable="true"], [contenteditable=""]'));
+  return Boolean(target.closest('input, textarea, select, [contenteditable="true"], [contenteditable=""], [contenteditable="plaintext-only"]'));
 }
 
 function isEditableNode(node) {
@@ -120,7 +132,10 @@ function findScroller(column, conv) {
 }
 
 function clipText(text, limit) {
-  var normalized = String(text || '').replace(/\s+/g, ' ').trim();
+  var raw = String(text || '');
+  var cap = Math.max(160, limit * 8);
+  if (raw.length > cap) raw = raw.slice(0, cap);
+  var normalized = raw.replace(/\s+/g, ' ').trim();
   if (normalized.length > limit * 2) normalized = normalized.slice(0, limit * 2);
   return normalized;
 }
@@ -132,7 +147,12 @@ function extractPreviewText(root, limit) {
   var out = '';
   function walk(node) {
     if (!node || out.length >= budget) return;
-    if (node.nodeType === 3) { out += node.nodeValue + ' '; return; }
+    if (node.nodeType === 3) {
+      var nv = node.nodeValue || '';
+      var remain = budget - out.length;
+      if (remain > 0 && nv) out += nv.slice(0, remain) + ' ';
+      return;
+    }
     if (node.nodeType !== 1) return;
     var tag = node.tagName ? String(node.tagName).toUpperCase() : '';
     if (SKIP_TAGS[tag]) return;
@@ -153,7 +173,8 @@ function createController() {
   try { collapsed = window.localStorage.getItem(COLLAPSE_KEY) === '1'; } catch (e) {}
 
   var host = null, shadow = null, panel = null, titleEl = null, countEl = null, toggleBtn = null;
-  var mapScroll = null, track = null, thumbEl = null, tooltipEl = null, emptyEl = null, miniEl = null, hintEl = null;
+  var headerEl = null, dockBtn = null, youBarEl = null, replyBarEl = null, miniEl = null;
+  var mapScroll = null, track = null, thumbEl = null, tooltipEl = null, emptyEl = null, hintEl = null;
   var globalStyle = null, globalStyleOwned = false;
 
   var convEl = null, columnEl = null, scrollerEl = null, composerEl = null;
@@ -162,11 +183,142 @@ function createController() {
   var scopeEls = Object.create(null);
   var promptByTurn = Object.create(null);
   var responseByTurn = Object.create(null);
+  var timeByTurn = Object.create(null);
+  var durationByTurn = Object.create(null);
   var markedNavs = [];
   var resizeObs = null, mutationObs = null, bodyObs = null, convObs = null;
-  var rafScroll = 0, rafMeasure = 0, timerMeasure = 0, timerAdopt = 0, timerFlash = 0, timerPin = 0, rafResize = 0;
+  var rafScroll = 0, rafMeasure = 0, timerMeasure = 0, timerAdopt = 0, timerFlash = 0, timerPin = 0, timerJump = 0, timerBodyObs = 0, rafResize = 0;
   var flashTurn = null;
   var bound = false;
+  var dock = { mode: 'right', x: null, y: null };
+  try {
+    var rawDock = window.localStorage.getItem(DOCK_KEY);
+    dock = normalizeDockState(rawDock ? JSON.parse(rawDock) : null, window.innerWidth, window.innerHeight);
+  } catch (eDock) { dock = { mode: 'right', x: null, y: null }; }
+  var dragState = null;
+  var dragListenersBound = false;
+
+  function persistDock() {
+    try { window.localStorage.setItem(DOCK_KEY, JSON.stringify({ mode: dock.mode, x: dock.x, y: dock.y })); } catch (e1) {}
+  }
+  function syncDockUi() {
+    if (host) host.setAttribute('data-sm-dock', dock.mode);
+    if (panel) panel.setAttribute('data-dock', dock.mode);
+    if (dockBtn) {
+      var label = strings.dragLabel ? strings.dragLabel(dock.mode, nextDockMode(dock.mode)) : strings.dock;
+      dockBtn.setAttribute('data-sm-dock', dock.mode);
+      dockBtn.setAttribute('data-sm-dock-btn', '');
+      dockBtn.setAttribute('aria-label', label);
+      dockBtn.setAttribute('title', label);
+    }
+  }
+  function bindDragListeners() {
+    if (dragListenersBound) return;
+    dragListenersBound = true;
+    window.addEventListener('pointermove', onDragMove, { passive: false });
+    window.addEventListener('pointerup', onDragEnd, { passive: false });
+    window.addEventListener('pointercancel', onDragCancel, { passive: false });
+    window.addEventListener('blur', onDragCancel);
+    window.addEventListener('lostpointercapture', onDragCancel, true);
+  }
+  function removeDragListeners() {
+    if (!dragListenersBound) return;
+    dragListenersBound = false;
+    try { window.removeEventListener('pointermove', onDragMove, { passive: false }); } catch (e1) {}
+    try { window.removeEventListener('pointerup', onDragEnd, { passive: false }); } catch (e2) {}
+    try { window.removeEventListener('pointercancel', onDragCancel, { passive: false }); } catch (e3) {}
+    try { window.removeEventListener('blur', onDragCancel); } catch (e4) {}
+    try { window.removeEventListener('lostpointercapture', onDragCancel, true); } catch (e5) {}
+  }
+  function restoreDragOrigin(origin) {
+    if (!origin) return;
+    dock.mode = origin.origMode; dock.x = origin.origX; dock.y = origin.origY;
+    syncDockUi();
+    if (convEl) syncGeometry(convEl, columnEl); else scheduleMeasure(0);
+  }
+  function onHeaderPointerDown(ev) {
+    if (disposed || !ev || !host || host.style.display === 'none') return;
+    if (typeof ev.button === 'number' && ev.button !== 0) return;
+    if (typeof ev.isPrimary === 'boolean' && !ev.isPrimary) return;
+    if (dragState) return;
+    if (ev.target && ev.target.closest && ev.target.closest('button')) return;
+    var rect = host.getBoundingClientRect();
+    dragState = {
+      pointerId: ev.pointerId, startX: ev.clientX, startY: ev.clientY,
+      origLeft: rect.left, origTop: rect.top, width: rect.width, height: rect.height,
+      origMode: dock.mode, origX: dock.x, origY: dock.y, moved: false
+    };
+    try { if (headerEl && headerEl.setPointerCapture && ev.pointerId !== undefined) headerEl.setPointerCapture(ev.pointerId); } catch (eCap) {}
+    bindDragListeners();
+    hideTooltip();
+    if (ev.preventDefault) ev.preventDefault();
+  }
+  function onDragMove(ev) {
+    if (!dragState || disposed || !host) return;
+    if (ev.pointerId !== undefined && dragState.pointerId !== undefined && ev.pointerId !== dragState.pointerId) return;
+    if (typeof ev.buttons === 'number' && ev.buttons === 0) { onDragCancel(ev); return; }
+    var dx = ev.clientX - dragState.startX;
+    var dy = ev.clientY - dragState.startY;
+    if (!dragState.moved && Math.abs(dx) < 3 && Math.abs(dy) < 3) return;
+    dragState.moved = true;
+    var clamped = clampPanelPosition({ left: dragState.origLeft + dx, top: dragState.origTop + dy, width: dragState.width, height: dragState.height }, window.innerWidth, window.innerHeight, 4);
+    host.style.left = Math.round(clamped.left) + 'px';
+    host.style.top = Math.round(clamped.top) + 'px';
+    dock.mode = 'float'; dock.x = clamped.left; dock.y = clamped.top;
+    syncDockUi();
+    if (ev.preventDefault) ev.preventDefault();
+  }
+  function onDragEnd(ev) {
+    if (!dragState) return;
+    if (ev.pointerId !== undefined && dragState.pointerId !== undefined && ev.pointerId !== dragState.pointerId) return;
+    var ended = dragState;
+    var px = ev.clientX, py = ev.clientY;
+    dragState = null;
+    removeDragListeners();
+    if (!ended.moved) { restoreDragOrigin(ended); return; }
+    var mode = snapDockMode(px, window.innerWidth, DOCK_EDGE);
+    if (mode === 'float') {
+      var clamped = clampPanelPosition({ left: ended.origLeft + (px - ended.startX), top: ended.origTop + (py - ended.startY), width: ended.width, height: ended.height }, window.innerWidth, window.innerHeight, 4);
+      dock.mode = 'float'; dock.x = clamped.left; dock.y = clamped.top;
+    } else {
+      dock.mode = mode; dock.x = null; dock.y = null;
+    }
+    persistDock(); syncDockUi();
+    if (convEl) syncGeometry(convEl, columnEl);
+    scheduleMeasure(0);
+  }
+  function onDragCancel() {
+    if (!dragState) return;
+    var ended = dragState;
+    dragState = null;
+    removeDragListeners();
+    restoreDragOrigin(ended);
+  }
+  function onDockClick(ev) {
+    if (disposed) return;
+    if (ev) { ev.stopPropagation(); if (ev.preventDefault) ev.preventDefault(); }
+    var next = nextDockMode(dock.mode);
+    if (next === 'float') {
+      var rect = host ? host.getBoundingClientRect() : null;
+      dock.x = rect ? Math.round(rect.left) : 16;
+      dock.y = rect ? Math.round(rect.top) : 16;
+      var c = clampPanelPosition({ left: dock.x, top: dock.y, width: rect ? rect.width : PANEL_WIDTH, height: rect ? rect.height : 200 }, window.innerWidth, window.innerHeight, 4);
+      dock.x = c.left; dock.y = c.top;
+    } else { dock.x = null; dock.y = null; }
+    dock.mode = next;
+    persistDock(); syncDockUi();
+    if (convEl) syncGeometry(convEl, columnEl);
+    scheduleMeasure(0);
+  }
+  function onHeaderDblClick(ev) {
+    if (disposed || !ev) return;
+    if (ev.target && ev.target.closest && ev.target.closest('button')) return;
+    dock.mode = dock.mode === 'left' ? 'right' : 'left';
+    dock.x = null; dock.y = null;
+    persistDock(); syncDockUi();
+    if (convEl) syncGeometry(convEl, columnEl);
+    scheduleMeasure(0);
+  }
 
   function ensureGlobalStyle() {
     var styleId = GLOBAL_STYLE_ID;
@@ -187,6 +339,7 @@ function createController() {
     host = document.createElement('aside');
     host.id = HOST_ID;
     host.setAttribute('data-dsh-session-minimap', '');
+    host.setAttribute('data-sm-dock', dock.mode);
     host.style.cssText = 'all:initial;position:fixed;z-index:60;display:none;pointer-events:none;box-sizing:border-box;';
     shadow = host.attachShadow({ mode: 'open' });
     var style = document.createElement('style');
@@ -196,22 +349,33 @@ function createController() {
     panel = document.createElement('div');
     panel.className = 'panel';
     panel.setAttribute('data-sm-panel', '');
+    panel.setAttribute('data-dock', dock.mode);
     panel.setAttribute('data-state', collapsed ? 'collapsed' : 'expanded');
     panel.innerHTML =
-      '<div class="head">' +
-        '<span class="glyph" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14"><rect x="2" y="2.5" width="12" height="2.2" rx="1.1" fill="currentColor"/><rect x="2" y="6.9" width="8" height="2.2" rx="1.1" fill="currentColor"/><rect x="2" y="11.3" width="10.5" height="2.2" rx="1.1" fill="currentColor"/></svg></span>' +
-        '<span class="title"></span><span class="count" data-sm-count></span>' +
+      '<div class="head" data-sm-header>' +
         '<button type="button" class="toggle" data-sm-toggle aria-label="" title=""></button>' +
+        '<span class="glyph" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14"><rect x="2" y="2.5" width="12" height="2.2" rx="1.1" fill="currentColor"/><rect x="2" y="6.9" width="8" height="2.2" rx="1.1" fill="currentColor"/><rect x="2" y="11.3" width="10.5" height="2.2" rx="1.1" fill="currentColor"/></svg></span>' +
+        '<span class="grip" data-sm-grip aria-hidden="true">⋮⋮</span>' +
+        '<span class="title"></span>' +
+        '<span class="count" data-sm-count></span>' +
+        '<span class="collapsed-meta"><span class="mini" data-sm-mini aria-live="polite" aria-atomic="true"></span></span>' +
+        '<button type="button" class="dock-btn" data-sm-dock data-sm-dock-btn aria-label="" title=""></button>' +
       '</div>' +
-      '<span class="mini" data-sm-mini></span>' +
+      '<div class="you-bar" data-sm-you-bar><span class="bar-badge"></span><span class="bar-hint"></span></div>' +
       '<div class="mapwrap"><div class="map" data-sm-map-scroll><div class="track" data-sm-track><div class="thumb" data-sm-thumb></div></div></div><div class="empty" data-sm-empty></div></div>' +
+      '<div class="reply-bar" data-sm-reply-bar><span class="bar-badge"></span><span class="bar-hint"></span></div>' +
       '<div class="hint" data-sm-hint></div>' +
-      '<div class="tooltip" data-sm-tooltip data-visible="false" role="tooltip"></div>';
+      '<div class="drag-hint" data-sm-drag-hint></div>' +
+      '<div class="tooltip" id="dsh-sm-tooltip" data-sm-tooltip data-visible="false" role="tooltip"></div>';
     shadow.appendChild(panel);
 
+    headerEl = panel.querySelector('[data-sm-header]');
     titleEl = panel.querySelector('.title');
     countEl = panel.querySelector('[data-sm-count]');
     toggleBtn = panel.querySelector('[data-sm-toggle]');
+    dockBtn = panel.querySelector('[data-sm-dock]');
+    youBarEl = panel.querySelector('[data-sm-you-bar]');
+    replyBarEl = panel.querySelector('[data-sm-reply-bar]');
     miniEl = panel.querySelector('[data-sm-mini]');
     hintEl = panel.querySelector('[data-sm-hint]');
     mapScroll = panel.querySelector('[data-sm-map-scroll]');
@@ -222,12 +386,28 @@ function createController() {
 
     titleEl.textContent = strings.title;
     hintEl.textContent = strings.tipHint;
+    var dragHintEl = panel.querySelector('[data-sm-drag-hint]');
+    if (dragHintEl) dragHintEl.textContent = strings.dragHint;
+    if (headerEl) headerEl.setAttribute('title', strings.dragHint);
     panel.setAttribute('role', 'navigation');
     panel.setAttribute('aria-label', strings.navLabel);
+    if (youBarEl) {
+      youBarEl.querySelector('.bar-badge').textContent = strings.youBar;
+      youBarEl.querySelector('.bar-hint').textContent = strings.youHint;
+    }
+    if (replyBarEl) {
+      replyBarEl.querySelector('.bar-badge').textContent = strings.replyBar;
+      replyBarEl.querySelector('.bar-hint').textContent = strings.replyHint;
+    }
+    syncDockUi();
     syncToggleUi();
 
     toggleBtn.innerHTML = '<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M3 4h10M3 8h7M3 12h10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>';
+    dockBtn.innerHTML = '<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M6 2.8v10.4" stroke="currentColor" stroke-width="1.5"/></svg>';
     toggleBtn.addEventListener('click', function (ev) { ev.stopPropagation(); setCollapsed(!collapsed, true); });
+    dockBtn.addEventListener('click', onDockClick);
+    headerEl.addEventListener('pointerdown', onHeaderPointerDown);
+    headerEl.addEventListener('dblclick', onHeaderDblClick);
 
     track.addEventListener('click', onTrackClick);
     track.addEventListener('mouseover', onTrackOver);
@@ -320,12 +500,24 @@ function createController() {
     if (!tooltipEl || collapsed) return;
     var prompt = promptByTurn[turn] || '';
     var response = responseByTurn[turn] || '';
+    var info = timeByTurn[turn] || {};
+    var userTime = info.user || '';
+    var replyTime = info.reply || '';
+    var dur = durationByTurn[turn] || '';
     tooltipEl.style.left = '8px';
     tooltipEl.style.top = '8px';
     tooltipEl.innerHTML =
-      '<div class="tip-head">' + esc(strings.turnLabel(turn)) + '</div>' +
-      '<div class="tip-row"><span class="tip-k">' + esc(strings.promptLabel) + '</span><span class="tip-v">' + esc(prompt || strings.emptyPreview) + '</span></div>' +
-      '<div class="tip-row"><span class="tip-k">' + esc(strings.responseLabel) + '</span><span class="tip-v">' + esc(response || strings.emptyPreview) + '</span></div>' +
+      '<div class="tip-head"><span>' + esc(strings.turnLabel(turn)) + '</span>' +
+        (dur ? '<span class="tip-dur" data-sm-duration>' + esc(strings.duration(dur)) + '</span>' : '') +
+      '</div>' +
+      '<div class="tip-row"><span class="tip-k">' + esc(strings.promptLabel) + '</span><div class="tip-v">' +
+        '<span class="tip-time" data-sm-time="user">' + esc(userTime || strings.noTime) + '</span>' +
+        '<span class="tip-text' + (prompt ? '' : ' is-empty') + '">' + esc(prompt || strings.emptyPreview) + '</span>' +
+      '</div></div>' +
+      '<div class="tip-row"><span class="tip-k">' + esc(strings.responseLabel) + '</span><div class="tip-v">' +
+        '<span class="tip-time" data-sm-time="reply">' + esc(replyTime || strings.noTime) + '</span>' +
+        '<span class="tip-text' + (response ? '' : ' is-empty') + '">' + esc(response || strings.emptyPreview) + '</span>' +
+      '</div></div>' +
       '<div class="tip-hint">' + esc(strings.tipHint) + '</div>';
     tooltipEl.setAttribute('data-visible', 'true');
     positionTooltip(scopeEl);
@@ -349,6 +541,38 @@ function createController() {
     tooltipEl.style.top = Math.round(top) + 'px';
   }
   function hideTooltip() { if (tooltipEl) tooltipEl.setAttribute('data-visible', 'false'); }
+
+  function findClockText(el, dir) {
+    if (!el || !el.querySelector) return '';
+    var clockEl = null;
+    try { clockEl = el.querySelector('[data-clock="' + dir + '"]'); } catch (e1) { clockEl = null; }
+    if (!clockEl) return '';
+    var spans = clockEl.querySelectorAll('span');
+    for (var i = spans.length - 1; i >= 0; i--) {
+      var nested = cleanClockText(spans[i].textContent);
+      if (nested) return nested;
+    }
+    return cleanClockText(clockEl.textContent);
+  }
+  function localClockFromIso(iso) {
+    if (!iso) return '';
+    if (!/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/.test(iso)) return '';
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) return '';
+    function p2(n) { return n < 10 ? '0' + n : '' + n; }
+    return p2(d.getHours()) + ':' + p2(d.getMinutes());
+  }
+  function findTimeText(el, dir) {
+    var clock = findClockText(el, dir);
+    if (clock) return clock;
+    if (!el || !el.querySelector) return '';
+    var nodes = el.querySelectorAll('time[datetime]');
+    for (var i = 0; i < nodes.length; i++) {
+      var c = localClockFromIso(nodes[i].getAttribute('datetime'));
+      if (c) return c;
+    }
+    return '';
+  }
 
   function clearNativeRail() {
     for (var i = 0; i < markedNavs.length; i++) {
@@ -491,6 +715,8 @@ function createController() {
   function syncGeometry(conv, column) {
     if (!host || !conv) return;
     var cr = conv.getBoundingClientRect();
+    var vw = window.innerWidth;
+    var vh = window.innerHeight;
     var top = cr.top + 10;
     var bottom = cr.bottom - 10;
     var comp = conv.querySelector('[data-composer-seat]');
@@ -498,26 +724,44 @@ function createController() {
       var pr = comp.getBoundingClientRect();
       if (pr.height > 0 && pr.top > cr.top + 100) bottom = Math.min(bottom, pr.top - 6);
     }
-    var maxHeight = Math.max(140, window.innerHeight - Math.max(4, top) - 6);
-    var height = Math.max(140, bottom - top);
-    if (height > maxHeight) height = maxHeight;
-    var w = collapsed ? 40 : 200;
+    var minPanelH = collapsed ? 40 : 140;
+    var height = Math.max(minPanelH, bottom - top);
+    var w = collapsed ? COLLAPSED_WIDTH : PANEL_WIDTH;
+    w = Math.min(w, Math.max(80, vw - 8));
     var left;
-    var colRect = column ? column.getBoundingClientRect() : null;
-    if (colRect && colRect.width > 0) {
-      var gutter = cr.right - colRect.right;
-      if (gutter >= w + 12) left = colRect.right + 6;
-      else left = cr.right - w - 8;
+    var finalTop;
+    if (dock.mode === 'left') {
+      left = 8;
+      finalTop = Math.max(4, Math.min(top, vh - minPanelH - 4));
+    } else if (dock.mode === 'float') {
+      var wantX = dock.x === null ? 16 : dock.x;
+      var wantY = dock.y === null ? 16 : dock.y;
+      var clamped = clampPanelPosition({ left: wantX, top: wantY, width: w, height: Math.max(minPanelH, Math.min(height, vh - 8)) }, vw, vh, 4);
+      left = clamped.left;
+      finalTop = clamped.top;
+      if (dock.x !== clamped.left || dock.y !== clamped.top) {
+        dock.x = clamped.left; dock.y = clamped.top;
+        persistDock();
+      }
     } else {
-      left = cr.right - w - 8;
+      var colRect = column ? column.getBoundingClientRect() : null;
+      if (colRect && colRect.width > 0) {
+        var gutter = cr.right - colRect.right;
+        if (gutter >= w + 12) left = colRect.right + 6;
+        else left = cr.right - w - 8;
+      } else {
+        left = cr.right - w - 8;
+      }
+      left = Math.max(cr.left + 6, Math.min(left, cr.right - w - 6));
+      finalTop = Math.max(4, Math.min(top, vh - minPanelH - 4));
     }
-    left = Math.max(cr.left + 6, Math.min(left, cr.right - w - 6));
-    left = Math.max(4, Math.min(left, window.innerWidth - w - 4));
-    var finalTop = Math.max(4, Math.min(top, window.innerHeight - 140));
+    left = Math.max(4, Math.min(left, vw - w - 4));
+    if (collapsed) height = 40;
+    var finalHeight = Math.max(minPanelH, Math.min(height, vh - finalTop - 4));
     host.style.left = Math.round(left) + 'px';
     host.style.top = Math.round(finalTop) + 'px';
     host.style.width = w + 'px';
-    host.style.height = Math.max(40, Math.min(height, window.innerHeight - finalTop - 4)) + 'px';
+    host.style.height = Math.round(finalHeight) + 'px';
     host.style.display = 'block';
   }
 
@@ -525,7 +769,9 @@ function createController() {
     if (countEl) countEl.textContent = strings.count(n);
   }
   function updateMini() {
-    if (miniEl) miniEl.textContent = activeTurn === null ? '' : 'T' + activeTurn;
+    if (!miniEl) return;
+    if (activeTurn === null || scopes.length === 0) { miniEl.textContent = scopes.length ? strings.count(scopes.length) : ''; return; }
+    miniEl.textContent = 'T' + activeTurn + '/' + scopes.length + ' · ' + strings.count(scopes.length);
   }
 
   function measureAndRender() {
@@ -535,7 +781,7 @@ function createController() {
       if (convEl) detachConversation();
       clearNativeRail();
       scopes = []; layout = null; activeTurn = null; hoverTurn = null; focusTurn = null; pinnedTurn = null; pinSettled = false; pinTarget = null;
-      promptByTurn = Object.create(null); responseByTurn = Object.create(null); scopeEls = Object.create(null);
+      promptByTurn = Object.create(null); responseByTurn = Object.create(null); timeByTurn = Object.create(null); durationByTurn = Object.create(null); scopeEls = Object.create(null);
       if (tooltipEl) tooltipEl.setAttribute('data-visible', 'false');
       if (host) host.style.display = 'none';
       updateMini();
@@ -547,7 +793,7 @@ function createController() {
       if (convEl) detachConversation();
       clearNativeRail();
       scopes = []; layout = null; activeTurn = null; hoverTurn = null; focusTurn = null; pinnedTurn = null; pinSettled = false; pinTarget = null;
-      promptByTurn = Object.create(null); responseByTurn = Object.create(null); scopeEls = Object.create(null);
+      promptByTurn = Object.create(null); responseByTurn = Object.create(null); timeByTurn = Object.create(null); durationByTurn = Object.create(null); scopeEls = Object.create(null);
       if (host) host.style.display = 'none';
       if (tooltipEl) tooltipEl.setAttribute('data-visible', 'false');
       updateMini();
@@ -580,7 +826,7 @@ function createController() {
       byTurnEls[turn].push(el);
     }
     var grouped = groupTurnRects(rawRects);
-    var nextPrompt = Object.create(null), nextResponse = Object.create(null);
+    var nextPrompt = Object.create(null), nextResponse = Object.create(null), nextTime = Object.create(null), nextDuration = Object.create(null);
     scopes = [];
     for (var g = 0; g < grouped.length; g++) {
       var s = grouped[g];
@@ -609,9 +855,22 @@ function createController() {
       }
       nextPrompt[s.turn] = buildPreview(extractPreviewText(promptEl, 420), PREVIEW_LIMIT);
       nextResponse[s.turn] = buildPreview(extractPreviewText(respEl, 560), PREVIEW_LIMIT);
+      var userT = '', replyT = '';
+      for (var ti = 0; ti < groupEls.length; ti++) {
+        var tel = groupEls[ti];
+        if (tel.querySelector && tel.querySelector('[data-chat-turn]')) continue;
+        if (!userT) userT = findClockText(tel, 'start');
+        if (!replyT) replyT = findClockText(tel, 'end');
+      }
+      if (!userT) userT = findTimeText(promptEl, 'start');
+      if (!replyT) replyT = findTimeText(respEl, 'end');
+      nextTime[s.turn] = { user: userT, reply: replyT };
+      nextDuration[s.turn] = formatClockDuration(userT, replyT, strings.lang || 'zh');
     }
     promptByTurn = nextPrompt;
     responseByTurn = nextResponse;
+    timeByTurn = nextTime;
+    durationByTurn = nextDuration;
     if (pinnedTurn !== null) {
       var pinExists = false;
       for (var ps = 0; ps < scopes.length; ps++) { if (scopes[ps].turn === pinnedTurn) { pinExists = true; break; } }
@@ -624,6 +883,7 @@ function createController() {
     if (hintEl) hintEl.textContent = partialHistory ? strings.partialHint : strings.tipHint;
     updateNativeRail(conv, scopes.length > 0 && !partialHistory);
     updateCount(scopes.length);
+    updateMini();
 
     var mapH = 0;
     if (!collapsed) { try { mapH = mapScroll.clientHeight; } catch (e3) { mapH = 0; } }
@@ -633,7 +893,7 @@ function createController() {
     layout = nextLayout;
     renderTrack();
     updateScrollUi();
-    if (layout.overflow && activeTurn !== null) ensureActiveVisible();
+    if (!collapsed && layout.overflow && activeTurn !== null) ensureActiveVisible();
   }
 
   function renderTrack() {
@@ -641,6 +901,7 @@ function createController() {
     scopeEls = Object.create(null);
     var old = track.querySelectorAll('[data-sm-scope]');
     for (var i = 0; i < old.length; i++) { if (old[i].parentNode) old[i].parentNode.removeChild(old[i]); }
+    if (collapsed) { track.style.height = '1px'; updateMini(); return; }
     if (!layout || !layout.blocks || layout.blocks.length === 0) {
       track.style.height = '1px';
       mapScroll.style.display = 'none';
@@ -656,6 +917,10 @@ function createController() {
 
     for (var b = 0; b < layout.blocks.length; b++) {
       var block = layout.blocks[b];
+      var timeInfo = timeByTurn[block.turn] || {};
+      var userTime = timeInfo.user || '';
+      var replyTime = timeInfo.reply || '';
+      var durText = durationByTurn[block.turn] || '';
       var scopeEl = document.createElement('div');
       scopeEl.className = 'scope tone-' + (b % 5);
       scopeEl.setAttribute('data-sm-scope', '');
@@ -663,7 +928,7 @@ function createController() {
       scopeEl.setAttribute('data-active', block.turn === activeTurn ? 'true' : 'false');
       scopeEl.style.top = Math.round(block.top) + 'px';
       scopeEl.style.height = Math.max(1, Math.round(block.height)) + 'px';
-      var size = block.height >= 72 ? 'tall' : block.height >= 44 ? 'mid' : 'tiny';
+      var size = block.height >= 84 ? 'tall' : block.height >= 64 ? 'mid' : 'tiny';
       scopeEl.setAttribute('data-size', size);
       if (flashTurn === block.turn) scopeEl.setAttribute('data-flash', 'true');
 
@@ -671,23 +936,29 @@ function createController() {
       startBtn.type = 'button';
       startBtn.className = 'edge start';
       startBtn.setAttribute('data-sm-edge', 'start');
-      startBtn.setAttribute('aria-label', strings.jumpStart(block.turn));
-      startBtn.setAttribute('title', strings.jumpStart(block.turn));
-      startBtn.innerHTML = '<span class="turn-tag">T' + block.turn + '</span><span class="edge-word">' + esc(strings.startLabel) + '</span>';
+      startBtn.setAttribute('aria-label', strings.jumpStart(block.turn, userTime || strings.noTime));
+      startBtn.setAttribute('title', strings.jumpStart(block.turn, userTime || strings.noTime));
+      startBtn.setAttribute('aria-describedby', 'dsh-sm-tooltip');
+      startBtn.innerHTML = '<span class="turn-tag">T' + block.turn + '</span>' +
+        (userTime ? '<span class="edge-clock" data-sm-edge-time="user">' + esc(userTime) + '</span>' : '') +
+        '<span class="edge-word">' + esc(strings.startLabel) + '</span><span class="edge-chevron" aria-hidden="true">▲</span>';
       var endBtn = document.createElement('button');
       endBtn.type = 'button';
       endBtn.className = 'edge end';
       endBtn.setAttribute('data-sm-edge', 'end');
-      endBtn.setAttribute('aria-label', strings.jumpEnd(block.turn));
-      endBtn.setAttribute('title', strings.jumpEnd(block.turn));
-      endBtn.innerHTML = '<span class="edge-word">' + esc(strings.endLabel) + '</span>';
+      endBtn.setAttribute('aria-label', strings.jumpEnd(block.turn, replyTime || strings.noTime));
+      endBtn.setAttribute('title', strings.jumpEnd(block.turn, replyTime || strings.noTime));
+      endBtn.setAttribute('aria-describedby', 'dsh-sm-tooltip');
+      endBtn.innerHTML = (replyTime ? '<span class="edge-clock" data-sm-edge-time="reply">' + esc(replyTime) + '</span>' : '') +
+        '<span class="edge-word">' + esc(strings.endLabel) + '</span><span class="edge-chevron" aria-hidden="true">▼</span>';
 
       var body = document.createElement('div');
       body.className = 'body';
       var promptText = promptByTurn[block.turn] || '';
       var responseText = responseByTurn[block.turn] || '';
       body.innerHTML = '<div class="prev prompt">' + esc(promptText || strings.noPrompt) + '</div>' +
-        (responseText ? '<div class="prev response">' + esc(responseText) + '</div>' : '');
+        (responseText ? '<div class="prev response">' + esc(responseText) + '</div>' : '') +
+        (durText ? '<div class="prev duration">' + esc(strings.duration(durText)) + '</div>' : '');
       scopeEl.appendChild(startBtn);
       scopeEl.appendChild(endBtn);
       scopeEl.appendChild(body);
@@ -803,7 +1074,8 @@ function createController() {
     }
     flashScope(turn);
     scheduleScroll();
-    setTimeout(function () { if (!disposed) scheduleScroll(); }, 60);
+    if (timerJump) clearTimeout(timerJump);
+    timerJump = setTimeout(function () { timerJump = 0; if (!disposed) scheduleScroll(); }, 60);
   }
 
   function onWindowResize() {
@@ -817,6 +1089,7 @@ function createController() {
   function onKeyDown(ev) {
     if (disposed || !ev) return;
     if (ev.isComposing || ev.keyCode === 229 || ev.repeat) return;
+    if (ev.key === 'Escape' && dragState) { if (ev.preventDefault) ev.preventDefault(); onDragCancel(); return; }
     var navKey = ev.key ? String(ev.key) : '';
     if (!ev.altKey && !ev.ctrlKey && !ev.metaKey && /^(PageUp|PageDown|ArrowUp|ArrowDown|Home|End| )$/.test(navKey) && !isEditableEvent(ev)) {
       clearPin();
@@ -839,11 +1112,15 @@ function createController() {
     document.addEventListener('keydown', onKeyDown, true);
     if (typeof MutationObserver === 'function') {
       bodyObs = new MutationObserver(function () {
-        if (disposed) return;
-        var missingMark = false;
-        try { missingMark = !!(convEl && convEl.isConnected && convEl.querySelector('nav button[data-index]') && !convEl.querySelector('nav[' + NATIVE_ATTR + '="1"]')); } catch (eRail) {}
-        if (missingMark) { scheduleMeasure(80); return; }
-        if (!convEl || !convEl.isConnected || (columnEl && !columnEl.isConnected) || convEl.getAttribute('data-conversation-session') !== activeSessionKey) scheduleAdopt();
+        if (disposed || timerBodyObs) return;
+        timerBodyObs = setTimeout(function () {
+          timerBodyObs = 0;
+          if (disposed) return;
+          var missingMark = false;
+          try { missingMark = !!(convEl && convEl.isConnected && convEl.querySelector('nav button[data-index]') && !convEl.querySelector('nav[' + NATIVE_ATTR + '="1"]')); } catch (eRail) {}
+          if (missingMark) { scheduleMeasure(80); return; }
+          if (!convEl || !convEl.isConnected || (columnEl && !columnEl.isConnected) || convEl.getAttribute('data-conversation-session') !== activeSessionKey) scheduleAdopt();
+        }, 60);
       });
       try { bodyObs.observe(document.body, { childList: true, subtree: true }); } catch (e) {}
     }
@@ -856,6 +1133,8 @@ function createController() {
     disposed = true;
     window.removeEventListener('resize', onWindowResize);
     document.removeEventListener('keydown', onKeyDown, true);
+    dragState = null;
+    removeDragListeners();
     detachAll();
     clearNativeRail();
     if (rafScroll) { try { cancelAnimationFrame(rafScroll); } catch (e) {} rafScroll = 0; }
@@ -865,6 +1144,8 @@ function createController() {
     if (timerAdopt) { clearTimeout(timerAdopt); timerAdopt = 0; }
     if (timerFlash) { clearTimeout(timerFlash); timerFlash = 0; }
     if (timerPin) { clearTimeout(timerPin); timerPin = 0; }
+    if (timerJump) { clearTimeout(timerJump); timerJump = 0; }
+    if (timerBodyObs) { clearTimeout(timerBodyObs); timerBodyObs = 0; }
     if (host && host.parentNode) {
       try { host.parentNode.removeChild(host); } catch (e4) {}
     }
@@ -873,7 +1154,9 @@ function createController() {
     }
     globalStyle = null; globalStyleOwned = false;
     host = shadow = panel = titleEl = countEl = toggleBtn = mapScroll = track = thumbEl = tooltipEl = emptyEl = miniEl = hintEl = null;
+    headerEl = dockBtn = youBarEl = replyBarEl = miniEl = null;
     scopeEls = {}; scopes = []; layout = null; activeTurn = null; hoverTurn = null; focusTurn = null; pinnedTurn = null; pinTarget = null; pinSettled = false; activeSessionKey = null;
+    timeByTurn = Object.create(null); durationByTurn = Object.create(null);
     if (window[GUARD] && window[GUARD].dispose === dispose) {
       try { delete window[GUARD]; } catch (e6) { window[GUARD] = undefined; }
     }
@@ -901,6 +1184,7 @@ function apply(ctx) {
   };
   window[GUARD] = guard;
   try { controller.mount(); } catch (err) {
+    try { controller.dispose(); } catch (eDis) {}
     try { console.error('[dsh-session-minimap] mount failed', err); } catch (e) {}
   }
   if (ctx && typeof ctx.effect === 'function') {

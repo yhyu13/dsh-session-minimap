@@ -413,3 +413,152 @@ export function buildPreview(text, limit) {
   const head = collapsed.slice(0, lim - 1).replace(/\s+$/, '');
   return head + '…';
 }
+
+const CLOCK_PATTERN = /(?:\d{4}[-/]\d{1,2}[-/]\d{1,2}\s+|\d{1,2}[-/]\d{1,2}\s+|\d{1,2}月\d{1,2}日\s*)?\d{1,2}:\d{2}/g;
+
+/**
+ * Extract the last clock-looking substring from a host text node and normalize it.
+ * Usage containers such as '用量 10.8K tok 14:46' yield '14:46'; pure '14:46' stays
+ * '14:46'; a localized date prefix like '12/20 14:46' or '12月20日 14:46' is kept.
+ * Missing/empty/unparseable input returns '' (never fabricate a timestamp).
+ *
+ * @param {unknown} raw
+ * @returns {string}
+ */
+export function cleanClockText(raw) {
+  if (typeof raw !== 'string') return '';
+  let bounded = raw;
+  if (bounded.length > 4096) bounded = bounded.slice(bounded.length - 4096);
+  const collapsed = bounded.replace(/\s+/g, ' ').trim();
+  if (!collapsed) return '';
+  const matches = collapsed.match(CLOCK_PATTERN);
+  if (!matches || matches.length === 0) return '';
+  const last = matches[matches.length - 1].replace(/\s+/g, ' ').trim();
+  const m = /(\d{1,2}):(\d{2})$/.exec(last);
+  if (!m) return '';
+  const hh = Number(m[1]);
+  const mm = Number(m[2]);
+  if (!Number.isInteger(hh) || !Number.isInteger(mm) || hh > 23 || mm > 59) return '';
+  return last.length > 32 ? last.slice(last.length - 32).trim() : last;
+}
+
+/**
+ * Parse a pure HH:mm clock string (no date prefix) into minutes since midnight.
+ * @param {unknown} text
+ * @returns {number|null}
+ */
+export function parseClockMinutes(text) {
+  if (typeof text !== 'string') return null;
+  const m = /^\s*(\d{1,2}):(\d{2})\s*$/.exec(text);
+  if (!m) return null;
+  const hh = Number(m[1]);
+  const mm = Number(m[2]);
+  if (!Number.isInteger(hh) || !Number.isInteger(mm) || hh > 23 || mm > 59) return null;
+  return hh * 60 + mm;
+}
+
+/**
+ * Format the elapsed time between a user clock and a reply clock.
+ * Only returns a label when both inputs are parseable pure HH:mm and the delta
+ * is in [0, 24h]; otherwise returns '' (no guessed duration across days/dates).
+ *
+ * @param {unknown} userText
+ * @param {unknown} replyText
+ * @param {'zh'|'en'} [lang]
+ * @returns {string}
+ */
+export function formatClockDuration(userText, replyText, lang) {
+  const a = parseClockMinutes(userText);
+  const b = parseClockMinutes(replyText);
+  if (a === null || b === null) return '';
+  const diff = b - a;
+  if (diff < 0 || diff > 1440) return '';
+  const en = lang === 'en';
+  if (diff === 0) return en ? '<1 min' : '不到 1 分钟';
+  if (diff < 60) return en ? diff + ' min' : diff + ' 分钟';
+  const h = Math.floor(diff / 60);
+  const m = diff % 60;
+  if (en) return h + 'h' + (m ? ' ' + m + 'm' : '');
+  return h + ' 小时' + (m ? ' ' + m + ' 分钟' : '');
+}
+
+/**
+ * Cycle dock mode: right -> left -> float -> right.
+ * @param {unknown} mode
+ * @returns {'left'|'right'|'float'}
+ */
+export function nextDockMode(mode) {
+  if (mode === 'right') return 'left';
+  if (mode === 'left') return 'float';
+  if (mode === 'float') return 'right';
+  return 'right';
+}
+
+/**
+ * Normalize a persisted dock state. Invalid/missing values fall back to the
+ * default docked-right state. Floating coordinates must be finite numbers and
+ * are clamped to the viewport with the given minimum visible size (default 40).
+ *
+ * @param {unknown} raw
+ * @param {number} viewportWidth
+ * @param {number} viewportHeight
+ * @param {number} [minVisible]
+ * @returns {{mode:'left'|'right'|'float', x:number|null, y:number|null}}
+ */
+export function normalizeDockState(raw, viewportWidth, viewportHeight, minVisible) {
+  const src = raw && typeof raw === 'object' ? /** @type {Record<string, unknown>} */ (raw) : {};
+  const mode = src.mode === 'left' || src.mode === 'right' || src.mode === 'float' ? src.mode : 'right';
+  const vw = isFiniteNumber(viewportWidth) ? Math.max(0, viewportWidth) : 0;
+  const vh = isFiniteNumber(viewportHeight) ? Math.max(0, viewportHeight) : 0;
+  const visible = isFiniteNumber(minVisible) ? Math.max(0, minVisible) : 40;
+  const maxX = Math.max(0, vw - visible);
+  const maxY = Math.max(0, vh - visible);
+  const x = mode === 'float' && isFiniteNumber(src.x) ? clamp(Math.round(src.x), 0, maxX) : null;
+  const y = mode === 'float' && isFiniteNumber(src.y) ? clamp(Math.round(src.y), 0, maxY) : null;
+  return { mode, x, y };
+}
+
+/**
+ * Decide the dock target for a drag release at pointerX. Releasing within
+ * threshold pixels of the left/right viewport edge snaps to that edge;
+ * everything else stays floating.
+ *
+ * @param {number} pointerX
+ * @param {number} viewportWidth
+ * @param {number} [threshold]
+ * @returns {'left'|'right'|'float'}
+ */
+export function snapDockMode(pointerX, viewportWidth, threshold) {
+  const vw = isFiniteNumber(viewportWidth) ? Math.max(0, viewportWidth) : 0;
+  const t = isFiniteNumber(threshold) ? Math.max(0, threshold) : 40;
+  if (!isFiniteNumber(pointerX)) return 'float';
+  if (pointerX <= t) return 'left';
+  if (pointerX >= vw - t) return 'right';
+  return 'float';
+}
+
+/**
+ * Clamp a fixed panel rectangle so it stays as visible as possible inside the
+ * viewport. Width/height are clamped only when they exceed the viewport.
+ *
+ * @param {{left:number, top:number, width:number, height:number}} rect
+ * @param {number} viewportWidth
+ * @param {number} viewportHeight
+ * @param {number} [pad]
+ * @returns {{left:number, top:number, width:number, height:number}}
+ */
+export function clampPanelPosition(rect, viewportWidth, viewportHeight, pad) {
+  const r = rect && typeof rect === 'object' ? rect : {};
+  const vw = isFiniteNumber(viewportWidth) ? Math.max(0, viewportWidth) : 0;
+  const vh = isFiniteNumber(viewportHeight) ? Math.max(0, viewportHeight) : 0;
+  const p = isFiniteNumber(pad) ? Math.max(0, pad) : 0;
+  const width = Math.min(isFiniteNumber(r.width) ? Math.max(0, r.width) : 0, Math.max(0, vw - 2 * p));
+  const height = Math.min(isFiniteNumber(r.height) ? Math.max(0, r.height) : 0, Math.max(0, vh - 2 * p));
+  const maxLeft = Math.max(p, vw - width - p);
+  const maxTop = Math.max(p, vh - height - p);
+  const left = clamp(isFiniteNumber(r.left) ? Math.round(r.left) : p, p, maxLeft);
+  const top = clamp(isFiniteNumber(r.top) ? Math.round(r.top) : p, p, maxTop);
+  return { left, top, width, height };
+}
+
+

@@ -7,6 +7,13 @@ import {
   computeActiveTurn,
   computeThumb,
   buildPreview,
+  cleanClockText,
+  parseClockMinutes,
+  formatClockDuration,
+  nextDockMode,
+  normalizeDockState,
+  snapDockMode,
+  clampPanelPosition,
 } from '../src/core.js';
 
 /**
@@ -592,3 +599,80 @@ test('non-integer turn numbers are ignored everywhere', () => {
   assert.equal(computeActiveTurn([{ turn: 1, start: 0, end: 100 }, { turn: 2.5, start: 100, end: 300 }], 150, 100), 1);
   assert.equal(computeActiveTurn([{ turn: 2.5, start: 0, end: 100 }], 0, 100), null);
 });
+
+test('cleanClockText extracts host clock text and never fabricates times', () => {
+  assert.equal(cleanClockText('14:46'), '14:46');
+  assert.equal(cleanClockText('  用量 10.8K tok 14:46  '), '14:46');
+  assert.equal(cleanClockText('12/20 09:05'), '12/20 09:05');
+  assert.equal(cleanClockText('12月20日 09:05'), '12月20日 09:05');
+  assert.equal(cleanClockText('用量 10.8K tok'), '');
+  assert.equal(cleanClockText('25:99'), '');
+  assert.equal(cleanClockText(''), '');
+  assert.equal(cleanClockText(null), '');
+  assert.equal(cleanClockText(123), '');
+  assert.equal(cleanClockText('a'.repeat(80) + ' 08:03'), '08:03');
+});
+
+test('parseClockMinutes only accepts pure HH:mm values', () => {
+  assert.equal(parseClockMinutes('00:00'), 0);
+  assert.equal(parseClockMinutes('09:12'), 552);
+  assert.equal(parseClockMinutes('23:59'), 1439);
+  assert.equal(parseClockMinutes('24:00'), null);
+  assert.equal(parseClockMinutes('9:5'), null);
+  assert.equal(parseClockMinutes('12/20 09:12'), null);
+  assert.equal(parseClockMinutes(''), null);
+  assert.equal(parseClockMinutes(undefined), null);
+});
+
+test('formatClockDuration formats parseable same-day deltas and refuses the rest', () => {
+  assert.equal(formatClockDuration('09:12', '09:12', 'zh'), '不到 1 分钟');
+  assert.equal(formatClockDuration('09:12', '09:12', 'en'), '<1 min');
+  assert.equal(formatClockDuration('09:12', '09:13', 'zh'), '1 分钟');
+  assert.equal(formatClockDuration('09:12', '09:13', 'en'), '1 min');
+  assert.equal(formatClockDuration('09:12', '10:42', 'zh'), '1 小时 30 分钟');
+  assert.equal(formatClockDuration('09:12', '10:42', 'en'), '1h 30m');
+  assert.equal(formatClockDuration('10:00', '11:00', 'zh'), '1 小时');
+  assert.equal(formatClockDuration('23:50', '00:10', 'zh'), '');
+  assert.equal(formatClockDuration('12/20 09:12', '09:13', 'zh'), '');
+  assert.equal(formatClockDuration('09:12', '', 'zh'), '');
+  assert.equal(formatClockDuration('09:12', '09:12', 'zh'), formatClockDuration('09:12', '09:12', 'zh'));
+});
+
+test('dock mode cycles right -> left -> float -> right and defaults safely', () => {
+  assert.equal(nextDockMode('right'), 'left');
+  assert.equal(nextDockMode('left'), 'float');
+  assert.equal(nextDockMode('float'), 'right');
+  assert.equal(nextDockMode('bogus'), 'right');
+  assert.deepEqual(normalizeDockState(null, 1200, 800), { mode: 'right', x: null, y: null });
+  assert.deepEqual(normalizeDockState({ mode: 'left', x: 5, y: 6 }, 1200, 800), { mode: 'left', x: null, y: null });
+  assert.deepEqual(normalizeDockState({ mode: 'float', x: -20, y: 9999 }, 1200, 800), { mode: 'float', x: 0, y: 760 });
+  assert.deepEqual(normalizeDockState({ mode: 'float', x: 'bad', y: NaN }, 1200, 800), { mode: 'float', x: null, y: null });
+  assert.deepEqual(normalizeDockState({ mode: 'bogus' }, 1200, 800), { mode: 'right', x: null, y: null });
+});
+
+test('snapDockMode snaps only near left/right viewport edges', () => {
+  assert.equal(snapDockMode(0, 1200, 40), 'left');
+  assert.equal(snapDockMode(40, 1200, 40), 'left');
+  assert.equal(snapDockMode(41, 1200, 40), 'float');
+  assert.equal(snapDockMode(600, 1200, 40), 'float');
+  assert.equal(snapDockMode(1160, 1200, 40), 'right');
+  assert.equal(snapDockMode(1200, 1200, 40), 'right');
+  assert.equal(snapDockMode(NaN, 1200, 40), 'float');
+  assert.equal(snapDockMode(0, 30, 40), 'left');
+});
+
+test('clampPanelPosition keeps the panel inside the viewport with padding', () => {
+  assert.deepEqual(clampPanelPosition({ left: -10, top: 900, width: 244, height: 300 }, 1200, 800, 8), { left: 8, top: 492, width: 244, height: 300 });
+  assert.deepEqual(clampPanelPosition({ left: 1190, top: 4, width: 244, height: 300 }, 1200, 800, 8), { left: 948, top: 8, width: 244, height: 300 });
+  assert.deepEqual(clampPanelPosition({ left: 0, top: 0, width: 5000, height: 5000 }, 390, 844, 6), { left: 6, top: 6, width: 378, height: 832 });
+  assert.deepEqual(clampPanelPosition({ left: 10, top: 10, width: 244, height: 120 }, 390, 844, 6), { left: 10, top: 10, width: 244, height: 120 });
+  assert.deepEqual(clampPanelPosition(null, 1200, 800, 8), { left: 8, top: 8, width: 0, height: 0 });
+});
+
+test('cleanClockText bounds huge input and still extracts the trailing clock', () => {
+  const raw = 'x'.repeat(1_000_000) + ' 14:47';
+  const t0 = Date.now();
+  assert.equal(cleanClockText(raw), '14:47');
+  assert.ok(Date.now() - t0 < 300, 'bounded clock cleaning should be fast');
+});
+
