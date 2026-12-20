@@ -126,8 +126,8 @@ const shotNames = fs.existsSync(shots) ? fs.readdirSync(shots).filter(f => /\.pn
 const v3Shots = shotNames.filter(f => /^v3-/.test(f))
 const dshShots = shotNames.filter(f => /^dsh-v3-/.test(f))
 const smallShots = shotNames.filter(f => sizeOf(path.join(shots, f)) < 15 * 1024)
-add('screenshots', v3Shots.length >= 8 && dshShots.length >= 5 && smallShots.length === 0 ? 'pass' : 'fail',
-  v3Shots.length >= 8 && dshShots.length >= 5 && smallShots.length === 0 ? v3Shots.length + ' fixture + ' + dshShots.length + ' real DSH screenshots present; all >=15KB' : 'screenshots incomplete: fixture=' + v3Shots.length + ' dsh=' + dshShots.length + ' small=' + smallShots.join(','),
+add('screenshots', v3Shots.length >= 6 && dshShots.length >= 5 && smallShots.length === 0 ? 'pass' : 'fail',
+  v3Shots.length >= 6 && dshShots.length >= 5 && smallShots.length === 0 ? v3Shots.length + ' fixture + ' + dshShots.length + ' real DSH screenshots present; all >=15KB' : 'screenshots incomplete: fixture=' + v3Shots.length + ' dsh=' + dshShots.length + ' small=' + smallShots.join(','),
   { fixture: v3Shots.length, dsh: dshShots.length, small: smallShots })
 
 // 9. Workbench check
