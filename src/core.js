@@ -495,27 +495,27 @@ export function nextDockMode(mode) {
 }
 
 /**
- * Normalize a persisted dock state. Invalid/missing values fall back to the
- * default docked-right state. Floating coordinates must be finite numbers and
- * are clamped to the viewport with the given minimum visible size (default 40).
+ * Normalize a persisted panel state for the floating-only layout. Every input
+ * (including legacy left/right dock records) migrates to mode 'float'; finite
+ * x/y coordinates are preserved and clamped to the viewport while keeping at
+ * least minVisible pixels on screen (default 40). Invalid x/y become null.
  *
  * @param {unknown} raw
  * @param {number} viewportWidth
  * @param {number} viewportHeight
  * @param {number} [minVisible]
- * @returns {{mode:'left'|'right'|'float', x:number|null, y:number|null}}
+ * @returns {{mode:'float', x:number|null, y:number|null}}
  */
 export function normalizeDockState(raw, viewportWidth, viewportHeight, minVisible) {
   const src = raw && typeof raw === 'object' ? /** @type {Record<string, unknown>} */ (raw) : {};
-  const mode = src.mode === 'left' || src.mode === 'right' || src.mode === 'float' ? src.mode : 'right';
   const vw = isFiniteNumber(viewportWidth) ? Math.max(0, viewportWidth) : 0;
   const vh = isFiniteNumber(viewportHeight) ? Math.max(0, viewportHeight) : 0;
   const visible = isFiniteNumber(minVisible) ? Math.max(0, minVisible) : 40;
   const maxX = Math.max(0, vw - visible);
   const maxY = Math.max(0, vh - visible);
-  const x = mode === 'float' && isFiniteNumber(src.x) ? clamp(Math.round(src.x), 0, maxX) : null;
-  const y = mode === 'float' && isFiniteNumber(src.y) ? clamp(Math.round(src.y), 0, maxY) : null;
-  return { mode, x, y };
+  const x = isFiniteNumber(src.x) ? clamp(Math.round(src.x), 0, maxX) : null;
+  const y = isFiniteNumber(src.y) ? clamp(Math.round(src.y), 0, maxY) : null;
+  return { mode: 'float', x, y };
 }
 
 /**
@@ -559,6 +559,289 @@ export function clampPanelPosition(rect, viewportWidth, viewportHeight, pad) {
   const left = clamp(isFiniteNumber(r.left) ? Math.round(r.left) : p, p, maxLeft);
   const top = clamp(isFiniteNumber(r.top) ? Math.round(r.top) : p, p, maxTop);
   return { left, top, width, height };
+}
+
+/* ------------------------------------------------------------------------- *
+ * v3 helpers: density, full-history outline, event dates, search, full map.
+ * ------------------------------------------------------------------------- */
+
+function cleanExcerpt(value, limit) {
+  if (typeof value !== 'string') return '';
+  const lim = isFiniteNumber(limit) ? Math.max(0, Math.floor(limit)) : 200;
+  // Bound the work before regex/trim: a hostile or huge excerpt must not make
+  // every outline refresh scan an unbounded string. 16x+256 leaves ample room
+  // for whitespace collapsing while capping the raw scan at ~4KB for 240.
+  const rawCap = lim * 16 + 256;
+  const bounded = value.length > rawCap ? value.slice(0, rawCap) : value;
+  const collapsed = bounded.replace(/\s+/g, ' ').trim();
+  return collapsed.length > lim ? collapsed.slice(0, lim) : collapsed;
+}
+
+/**
+ * Normalize a density setting. Only 'minimal' and 'default' exist; unknown
+ * values fall back to 'default'.
+ * @param {unknown} value
+ * @returns {'minimal'|'default'}
+ */
+export function normalizeDensity(value) {
+  return value === 'minimal' ? 'minimal' : 'default';
+}
+
+/**
+ * Toggle between the two v3 simplification levels.
+ * @param {unknown} value
+ * @returns {'minimal'|'default'}
+ */
+export function nextDensity(value) {
+  return normalizeDensity(value) === 'minimal' ? 'default' : 'minimal';
+}
+
+/**
+ * Sanitize host turnOutline projection data. Keeps only well-formed entries
+ * (non-negative integer turn/seq, string excerpts), dedupes by turn, sorts by
+ * turn, bounds excerpt lengths (200/240) and caps the number of turns.
+ *
+ * @param {unknown} raw
+ * @param {number} [maxTurns]
+ * @returns {Array<{turn:number, seq:number, prompt:string, response:string}>}
+ */
+export function normalizeOutline(raw, maxTurns) {
+  if (!Array.isArray(raw)) return [];
+  const cap = isFiniteNumber(maxTurns) ? Math.max(0, Math.min(10000, Math.floor(maxTurns))) : 5000;
+  if (cap === 0) return [];
+  const out = [];
+  const seen = new Set();
+  for (let i = 0; i < raw.length && out.length < cap; i++) {
+    try {
+      const item = raw[i];
+      if (!item || typeof item !== 'object') continue;
+      const turn = item.turn;
+      const seq = item.seq;
+      if (!isFiniteNumber(turn) || !Number.isInteger(turn) || turn < 0) continue;
+      if (!isFiniteNumber(seq) || !Number.isInteger(seq) || seq < 0) continue;
+      if (seen.has(turn)) continue;
+      const prompt = cleanExcerpt(item.prompt, 200);
+      const response = cleanExcerpt(item.response, 240);
+      seen.add(turn);
+      out.push({ turn, seq, prompt, response });
+    } catch (e) {
+      // Malformed entries (including throwing getters) are skipped; one bad
+      // row must never poison the whole outline projection.
+      continue;
+    }
+  }
+  out.sort((a, b) => a.turn - b.turn);
+  return out;
+}
+
+/**
+ * Format a Unix-epoch millisecond timestamp using the local timezone.
+ * Rejects non-finite input and dates outside [2000, 2100] so malformed wire
+ * values never render as bogus dates.
+ *
+ * @param {unknown} ms
+ * @returns {{year:string,date:string,short:string,time:string,full:string,ms:number}|null}
+ */
+export function formatEventDateTime(ms) {
+  if (!isFiniteNumber(ms)) return null;
+  const d = new Date(ms);
+  const t = d.getTime();
+  if (!Number.isFinite(t)) return null;
+  const year = d.getFullYear();
+  if (year < 2000 || year > 2100) return null;
+  const p2 = (n) => (n < 10 ? '0' : '') + n;
+  const y = String(year);
+  const md = p2(d.getMonth() + 1) + '-' + p2(d.getDate());
+  const date = y + '-' + md;
+  const time = p2(d.getHours()) + ':' + p2(d.getMinutes());
+  return { year: y, date, short: md, time, full: date + ' ' + time, ms: t };
+}
+
+/**
+ * Format elapsed time between two Unix-epoch millisecond timestamps.
+ * Returns '' unless both are finite and the delta is in [0, 24h].
+ *
+ * @param {unknown} startMs
+ * @param {unknown} endMs
+ * @param {'zh'|'en'} [lang]
+ * @returns {string}
+ */
+export function formatDurationRange(startMs, endMs, lang) {
+  if (!isFiniteNumber(startMs) || !isFiniteNumber(endMs)) return '';
+  const diff = endMs - startMs;
+  if (diff < 0 || diff > 86400000) return '';
+  const mins = Math.round(diff / 60000);
+  const en = lang === 'en';
+  if (mins < 1) return en ? '<1 min' : '不到 1 分钟';
+  if (mins < 60) return en ? mins + ' min' : mins + ' 分钟';
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  if (en) return h + 'h' + (m ? ' ' + m + 'm' : '');
+  return h + ' 小时' + (m ? ' ' + m + ' 分钟' : '');
+}
+
+/**
+ * Estimated visual weight for an outline turn that is not loaded in the DOM
+ * window yet. Deterministic function of the bounded prompt/response excerpts.
+ *
+ * @param {{prompt?:string,response?:string}} entry
+ * @returns {number}
+ */
+export function estimateTurnHeight(entry) {
+  const e = entry && typeof entry === 'object' ? entry : {};
+  const p = typeof e.prompt === 'string' ? e.prompt.length : 0;
+  const r = typeof e.response === 'string' ? e.response.length : 0;
+  const raw = 120 + Math.min(180, p * 1.8) + Math.min(220, r * 1.4);
+  return Math.max(120, Math.min(520, Math.round(raw)));
+}
+
+function excerptAround(text, needle, context) {
+  const lower = text.toLowerCase();
+  const q = needle.toLowerCase();
+  const idx = lower.indexOf(q);
+  if (idx < 0) return null;
+  const ctx = isFiniteNumber(context) ? Math.max(0, Math.min(80, Math.floor(context))) : 24;
+  const start = Math.max(0, idx - ctx);
+  const end = Math.min(text.length, idx + q.length + ctx);
+  return {
+    prefix: (start > 0 ? '…' : '') + text.slice(start, idx),
+    match: text.slice(idx, idx + q.length),
+    suffix: text.slice(idx + q.length, end) + (end < text.length ? '…' : ''),
+  };
+}
+
+/**
+ * Search normalized turn excerpts (prompt = turn start, response = turn end).
+ * Case-insensitive literal substring match; returns one result per matching
+ * turn with at most one snippet for each field. Results are bounded.
+ *
+ * @param {Array<{turn:number,prompt?:string,response?:string}>} turns
+ * @param {unknown} query
+ * @param {{limit?:number, context?:number}} [options]
+ * @returns {Array<{turn:number, fields:Array<{field:'prompt'|'response',prefix:string,match:string,suffix:string}>}>}
+ */
+export function searchTurns(turns, query, options) {
+  if (!Array.isArray(turns) || typeof query !== 'string') return [];
+  const q = query.replace(/\s+/g, ' ').trim().slice(0, 120);
+  if (!q) return [];
+  const opts = options && typeof options === 'object' ? options : {};
+  const limit = isFiniteNumber(opts.limit) ? Math.max(1, Math.min(100, Math.floor(opts.limit))) : 30;
+  const context = isFiniteNumber(opts.context) ? opts.context : 24;
+  const results = [];
+  for (let i = 0; i < turns.length && results.length < limit; i++) {
+    const t = turns[i];
+    if (!t || typeof t !== 'object' || !isFiniteNumber(t.turn) || !Number.isInteger(t.turn) || t.turn < 0) continue;
+    const fields = [];
+    if (typeof t.prompt === 'string') {
+      const snip = excerptAround(t.prompt, q, context);
+      if (snip) fields.push({ field: 'prompt', prefix: snip.prefix, match: snip.match, suffix: snip.suffix });
+    }
+    if (typeof t.response === 'string') {
+      const snip = excerptAround(t.response, q, context);
+      if (snip) fields.push({ field: 'response', prefix: snip.prefix, match: snip.match, suffix: snip.suffix });
+    }
+    if (fields.length) results.push({ turn: t.turn, fields });
+  }
+  results.sort((a, b) => a.turn - b.turn);
+  return results;
+}
+
+/**
+ * Fold loaded SessionEvent journal entries into per-turn start/end timestamps.
+ * Accepts either journal entries ({ event: SessionEvent }) or raw events.
+ * Only turn/start and turn/end events with a finite epoch time and integer
+ * non-negative turn contribute. Returns a plain object keyed by turn number.
+ *
+ * @param {unknown} entries
+ * @param {Record<string, {startTime:number, endTime?:number}>} [base] optional prior fold to extend
+ * @returns {Record<string, {startTime:number, endTime?:number}>}
+ */
+export function foldTurnTimings(entries, base) {
+  const out = {};
+  if (base && typeof base === 'object') {
+    for (const key of Object.keys(base)) {
+      const b = base[key];
+      if (!b || typeof b !== 'object' || !isFiniteNumber(b.startTime) || b.startTime <= 0) continue;
+      const copy = { startTime: b.startTime };
+      if (isFiniteNumber(b.endTime)) copy.endTime = b.endTime;
+      out[key] = copy;
+    }
+  }
+  if (!Array.isArray(entries)) return out;
+  // Bounded work, but keep the *latest* events when the array is huge:
+  // truncating from the front would drop timings for the newest turns.
+  const cap = 100000;
+  const start = Math.max(0, entries.length - cap);
+  for (let i = start; i < entries.length; i++) {
+    const raw = entries[i];
+    const ev = raw && typeof raw === 'object' && raw.event && typeof raw.event === 'object' ? raw.event : raw;
+    if (!ev || typeof ev !== 'object') continue;
+    if (ev.type !== 'turn/start' && ev.type !== 'turn/end') continue;
+    const turn = ev.data && typeof ev.data === 'object' ? ev.data.turn : undefined;
+    if (!isFiniteNumber(turn) || !Number.isInteger(turn) || turn < 0) continue;
+    if (!isFiniteNumber(ev.time) || ev.time <= 0) continue;
+    const key = String(turn);
+    const cur = out[key] || (out[key] = { startTime: 0 });
+    if (ev.type === 'turn/start') {
+      if (!(cur.startTime > 0) || ev.time < cur.startTime) cur.startTime = ev.time;
+    } else {
+      if (cur.endTime === undefined || ev.time > cur.endTime) cur.endTime = ev.time;
+    }
+  }
+  for (const key of Object.keys(out)) {
+    if (!(out[key].startTime > 0)) delete out[key];
+  }
+  return out;
+}
+
+/**
+ * Find the first/last turn whose content coordinates intersect the viewport.
+ * Used to place the map viewport thumb against a full-history turn layout.
+ *
+ * @param {Array<{turn:number,start:number,end:number}>} scopes
+ * @param {number} scrollTop
+ * @param {number} viewportHeight
+ * @returns {{firstTurn:number, lastTurn:number}|null}
+ */
+export function computeVisibleTurnRange(scopes, scrollTop, viewportHeight) {
+  if (!Array.isArray(scopes) || scopes.length === 0) return null;
+  if (!isFiniteNumber(scrollTop) || !isFiniteNumber(viewportHeight) || viewportHeight <= 0) return null;
+  const top = scrollTop;
+  const bottom = scrollTop + viewportHeight;
+  let first = null, last = null;
+  for (let i = 0; i < scopes.length; i++) {
+    const s = scopes[i];
+    if (!s || !isFiniteNumber(s.start) || !isFiniteNumber(s.end) || s.end <= s.start) continue;
+    if (s.end > top && s.start < bottom) {
+      if (first === null || s.turn < first) first = s.turn;
+      if (last === null || s.turn > last) last = s.turn;
+    }
+  }
+  if (first === null || last === null) return null;
+  return { firstTurn: first, lastTurn: last };
+}
+
+/**
+ * Map a visible turn range onto the full-history layout blocks.
+ *
+ * @param {{blocks?:Array<{turn:number,top:number,height:number}>}} layout
+ * @param {number} firstTurn
+ * @param {number} lastTurn
+ * @returns {{top:number,height:number}|null}
+ */
+export function computeThumbForTurnRange(layout, firstTurn, lastTurn) {
+  if (!layout || !Array.isArray(layout.blocks) || !isFiniteNumber(firstTurn) || !isFiniteNumber(lastTurn)) return null;
+  let top = Infinity, bottom = -Infinity;
+  for (let i = 0; i < layout.blocks.length; i++) {
+    const b = layout.blocks[i];
+    if (!b || !isFiniteNumber(b.turn) || !isFiniteNumber(b.top) || !isFiniteNumber(b.height)) continue;
+    if (b.turn < firstTurn || b.turn > lastTurn) continue;
+    if (b.top < top) top = b.top;
+    const end = b.top + b.height;
+    if (end > bottom) bottom = end;
+  }
+  if (!Number.isFinite(top) || !Number.isFinite(bottom) || bottom <= top) return null;
+  return { top, height: bottom - top };
 }
 
 

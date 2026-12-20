@@ -24,12 +24,12 @@ const out = [
   '      factory: function (require) {',
   '        var module = { exports: {} };',
   '        var exports = module.exports;',
-  "        var VERSION = '0.2.0';",
+  "        var VERSION = '0.3.0';",
   '        var INTERNALS = {};',
   core,
-  runtimeFixed.replace('var __controller = null;', "INTERNALS = { version: VERSION, groupTurnRects: groupTurnRects, layoutScopes: layoutScopes, computeScrollTarget: computeScrollTarget, computeActiveTurn: computeActiveTurn, computeThumb: computeThumb, buildPreview: buildPreview, cleanClockText: cleanClockText, parseClockMinutes: parseClockMinutes, formatClockDuration: formatClockDuration, nextDockMode: nextDockMode, normalizeDockState: normalizeDockState, snapDockMode: snapDockMode, clampPanelPosition: clampPanelPosition };\nvar __controller = null;"),
+  runtimeFixed.replace('var __controller = null;', "INTERNALS = { version: VERSION, groupTurnRects: groupTurnRects, layoutScopes: layoutScopes, computeScrollTarget: computeScrollTarget, computeActiveTurn: computeActiveTurn, computeThumb: computeThumb, buildPreview: buildPreview, cleanClockText: cleanClockText, parseClockMinutes: parseClockMinutes, formatClockDuration: formatClockDuration, nextDockMode: nextDockMode, normalizeDockState: normalizeDockState, snapDockMode: snapDockMode, clampPanelPosition: clampPanelPosition, normalizeDensity: normalizeDensity, nextDensity: nextDensity, normalizeOutline: normalizeOutline, formatEventDateTime: formatEventDateTime, formatDurationRange: formatDurationRange, estimateTurnHeight: estimateTurnHeight, searchTurns: searchTurns, computeVisibleTurnRange: computeVisibleTurnRange, computeThumbForTurnRange: computeThumbForTurnRange, foldTurnTimings: foldTurnTimings };\nvar __controller = null;"),
   '        exports.apply = apply;',
-  '        exports.inject = [];',
+  "        exports.inject = ['sessions'];",
   '        exports.version = VERSION;',
   '        exports.__internals = INTERNALS;',
   '        return module.exports;',
@@ -42,6 +42,20 @@ const out = [
   '})();',
   ''
 ].join('\n')
+const requiredMarkers = [
+  "var VERSION = '0.3.0';",
+  "exports.inject = ['sessions'];",
+  'exports.__internals = INTERNALS;',
+  'INTERNALS = { version: VERSION,',
+  'foldTurnTimings: foldTurnTimings',
+  'data-sm-search',
+  'data-sm-jump',
+]
+for (const marker of requiredMarkers) {
+  if (!out.includes(marker)) throw new Error('build assertion failed: missing marker ' + marker)
+}
+if (out.includes('exports.inject = []')) throw new Error('build assertion failed: stale inject = []')
+if (!/function foldTurnTimings\(/.test(out)) throw new Error('build assertion failed: foldTurnTimings not inlined')
 const outFile = path.join(ROOT, 'lib', 'client.js')
 fs.writeFileSync(outFile, out, 'utf8')
 console.log('built ' + outFile + ' (' + Buffer.byteLength(out) + ' bytes)')

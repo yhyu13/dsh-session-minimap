@@ -5,12 +5,17 @@ var GLOBAL_STYLE_ID = 'dsh-session-minimap-global-style';
 var NATIVE_ATTR = 'data-dsh-session-minimap-native-rail';
 var COLLAPSE_KEY = 'dsh-session-minimap:collapsed';
 var DOCK_KEY = 'dsh-session-minimap:dock';
-var MIN_HEIGHT = 64;
+var DENSITY_KEY = 'dsh-session-minimap:density';
+var MIN_HEIGHT = 56;
 var GAP = 4;
 var PREVIEW_LIMIT = 160;
-var PANEL_WIDTH = 244;
+var PANEL_WIDTH = 224;
+var MINIMAL_WIDTH = 180;
 var COLLAPSED_WIDTH = 148;
-var DOCK_EDGE = 40;
+var MAX_PANEL_HEIGHT = 560;
+var MAX_MAP_HEIGHT = 420;
+var VIRTUAL_THRESHOLD = 80;
+var SEARCH_LIMIT = 30;
 var STYLE_TEXT = __STYLE_JSON__;
 
 function esc(value) {
@@ -28,29 +33,49 @@ function detectStrings() {
     return {
       lang: 'zh', title: '会话地图', count: function (n) { return n + ' 轮'; }, empty: '暂无对话轮次',
       collapse: '折叠地图', expand: '展开地图', startLabel: '开头', endLabel: '结尾',
-      jumpStart: function (n, t) { return '跳转到第 ' + n + ' 轮开头' + (t && t !== '未标注' ? '（' + t + ' 开始）' : '（时间未标注）'); },
-      jumpEnd: function (n, t) { return '跳转到第 ' + n + ' 轮结尾' + (t && t !== '未标注' ? '（' + t + ' 结束）' : '（时间未标注）'); },
+      jumpStart: function (n, t) { return '跳转到第 ' + n + ' 轮开头' + (t ? '（' + t + '）' : ''); },
+      jumpEnd: function (n, t) { return '跳转到第 ' + n + ' 轮结尾' + (t ? '（' + t + '）' : ''); },
       turnLabel: function (n) { return '第 ' + n + ' 轮'; },
-      promptLabel: 'YOU', responseLabel: 'REPLY', tipHint: '悬停看时间与预览 · 上沿=开始 下沿=结尾',
-      noPrompt: '（无文字提问）', emptyPreview: '（无文字预览）', navLabel: '会话地图', partialHint: '仅已加载轮次 · 上=开头 下=结尾',
+      promptLabel: 'YOU', responseLabel: 'REPLY', tipHint: '悬停看详情 · 点击上下沿跳转',
+      noPrompt: '（无文字提问）', emptyPreview: '（无文字预览）', navLabel: '会话地图',
+      partialHint: '仅已加载轮次 · 上=开头 下=结尾',
+      outlineHint: function (total, loaded) { return total === loaded ? ('共 ' + total + ' 轮') : ('共 ' + total + ' 轮 · 已载入 ' + loaded); },
       youBar: 'YOU · 对话开始', replyBar: 'REPLY · 对话结束',
       youHint: '上沿 = 开头 · 点击跳到这一轮起点', replyHint: '下沿 = 结尾 · 点击跳到这一轮终点',
-      noTime: '未标注', duration: function (t) { return '耗时 ' + t; },
-      dock: '切换停靠位置（右侧 / 左侧 / 浮动）', dragLabel: function (mode, next) { var names = { right: '右侧', left: '左侧', float: '浮动' }; return '停靠：' + (names[mode] || '右侧') + ' · 点击切换到' + (names[next] || '左侧'); }, dragHint: '拖动标题栏移动 · 靠近左右边缘松手停靠'
+      noTime: '未标注', unloaded: '未加载', loadingTurn: '正在加载历史…', loadFailed: '无法加载该轮历史',
+      duration: function (t) { return '耗时 ' + t; }, dragHint: '拖动标题栏移动 · 双击复位',
+      densityName: function (d) { return d === 'minimal' ? '极简' : '默认'; },
+      densityAria: function (cur, next) { return '简化等级：' + (cur === 'minimal' ? '极简' : '默认') + ' · 点击切换到' + (next === 'minimal' ? '极简' : '默认'); },
+      toolsTitle: '定位与搜索', jumpAria: '快速定位到某一轮', jumpLabel: '定位',
+      jumpReadout: function (t, n) { return t === null || t === undefined ? '— / ' + n : 'T' + t + ' / ' + n; },
+      searchPlaceholder: '搜索开头/结尾片段…', searchLabel: '搜索每轮开头或结尾摘录（最多 200/240 字符）；Enter 跳转，Esc 清空',
+      searchCount: function (n, capped) { return capped ? (n + '+ 个匹配（仅显示前 ' + n + ' 条）') : (n + ' 个匹配'); }, searchEmpty: '无匹配', searchClear: '清空搜索',
+      searchGo: function (t) { return '跳转到第 ' + t + ' 轮'; }, searchYou: 'YOU', searchReply: 'REPLY',
+      unloadedHint: '该轮历史尚未加载 · 点击上/下沿载入'
     };
   }
   return {
     lang: 'en', title: 'Session Map', count: function (n) { return n + (n === 1 ? ' turn' : ' turns'); }, empty: 'No turns yet',
     collapse: 'Collapse map', expand: 'Expand map', startLabel: 'START', endLabel: 'END',
-    jumpStart: function (n, t) { return 'Jump to start of turn ' + n + (t && t !== 'no time' ? ' (' + t + ' start)' : ' (time unlabeled)'); },
-    jumpEnd: function (n, t) { return 'Jump to end of turn ' + n + (t && t !== 'no time' ? ' (' + t + ' end)' : ' (time unlabeled)'); },
+    jumpStart: function (n, t) { return 'Jump to start of turn ' + n + (t ? ' (' + t + ')' : ''); },
+    jumpEnd: function (n, t) { return 'Jump to end of turn ' + n + (t ? ' (' + t + ')' : ''); },
     turnLabel: function (n) { return 'Turn ' + n; },
-    promptLabel: 'YOU', responseLabel: 'REPLY', tipHint: 'Hover for times & preview · Top=start Bottom=end',
-    noPrompt: '(no text prompt)', emptyPreview: '(no preview)', navLabel: 'Session mini map', partialHint: 'Loaded turns only · Top=start Bottom=end',
+    promptLabel: 'YOU', responseLabel: 'REPLY', tipHint: 'Hover for details · Click edges to jump',
+    noPrompt: '(no text prompt)', emptyPreview: '(no preview)', navLabel: 'Session mini map',
+    partialHint: 'Loaded turns only · Top=start Bottom=end',
+    outlineHint: function (total, loaded) { return loaded === total ? (total + (total === 1 ? ' turn' : ' turns')) : (total + ' turns · ' + loaded + ' loaded'); },
     youBar: 'YOU · START', replyBar: 'REPLY · END',
     youHint: 'Top edge = start · click to jump to turn start', replyHint: 'Bottom edge = end · click to jump to turn end',
-    noTime: 'no time', duration: function (t) { return 'duration ' + t; },
-    dock: 'Cycle dock position (right / left / float)', dragLabel: function (mode, next) { var names = { right: 'right dock', left: 'left dock', float: 'floating' }; return 'Dock: ' + (names[mode] || 'right dock') + ' · click for ' + (names[next] || 'left dock'); }, dragHint: 'Drag header to move · release near left/right edge to dock'
+    noTime: 'no time', unloaded: 'not loaded', loadingTurn: 'Loading history…', loadFailed: 'Could not load that turn',
+    duration: function (t) { return 'duration ' + t; }, dragHint: 'Drag header to move · Double-click to reset',
+    densityName: function (d) { return d === 'minimal' ? 'Minimal' : 'Default'; },
+    densityAria: function (cur, next) { return 'Detail level: ' + (cur === 'minimal' ? 'Minimal' : 'Default') + ' · click for ' + (next === 'minimal' ? 'Minimal' : 'Default'); },
+    toolsTitle: 'Locate & Search', jumpAria: 'Quick jump to a turn', jumpLabel: 'Jump',
+    jumpReadout: function (t, n) { return t === null || t === undefined ? '— / ' + n : 'T' + t + ' / ' + n; },
+    searchPlaceholder: 'Search start/end excerpts…', searchLabel: 'Search each turn start/end excerpts (max 200/240 chars); Enter jumps, Esc clears',
+    searchCount: function (n, capped) { return capped ? (n + '+ matches (showing first ' + n + ')') : (n + (n === 1 ? ' match' : ' matches')); }, searchEmpty: 'No matches', searchClear: 'Clear search',
+    searchGo: function (t) { return 'Jump to turn ' + t; }, searchYou: 'YOU', searchReply: 'REPLY',
+    unloadedHint: 'This turn is not loaded yet · click an edge to load it'
   };
 }
 
@@ -58,7 +83,6 @@ function isEditable(target) {
   if (!target || !target.closest) return false;
   return Boolean(target.closest('input, textarea, select, [contenteditable="true"], [contenteditable=""], [contenteditable="plaintext-only"]'));
 }
-
 function isEditableNode(node) {
   if (!node || node.nodeType !== 1) return false;
   if (node.matches && node.matches('input, textarea, select, [role="textbox"]')) return true;
@@ -72,6 +96,17 @@ function isEditableEvent(ev) {
   return isEditableNode(ev.target) || isEditable(ev.target);
 }
 function isFiniteRect(r) { return r && r.width > 0.5 && r.height > 0.5; }
+var sleepTimers = [];
+function sleep(ms) {
+  return new Promise(function (resolve) {
+    var id = setTimeout(function () {
+      var ix = sleepTimers.indexOf(id);
+      if (ix >= 0) sleepTimers.splice(ix, 1);
+      resolve();
+    }, ms);
+    sleepTimers.push(id);
+  });
+}
 
 function findConversation(preferred) {
   if (!document || !document.querySelectorAll) return null;
@@ -166,15 +201,27 @@ function extractPreviewText(root, limit) {
   return clipText(out, limit);
 }
 
-function createController() {
+function getService(ctx, name) {
+  if (!ctx) return null;
+  try { if (ctx[name]) return ctx[name]; } catch (e0) {}
+  try { if (typeof ctx.get === 'function') { var s = ctx.get(name); if (s) return s; } } catch (e1) {}
+  try { if (ctx.reflect && typeof ctx.reflect.get === 'function') { var s2 = ctx.reflect.get(name); if (s2) return s2; } } catch (e2) {}
+  try { if (name in ctx && ctx[name]) return ctx[name]; } catch (e3) {}
+  return null;
+}
+
+function createController(ctx) {
   var disposed = false;
   var strings = detectStrings();
   var collapsed = false;
   try { collapsed = window.localStorage.getItem(COLLAPSE_KEY) === '1'; } catch (e) {}
+  var density = 'default';
+  try { density = normalizeDensity(window.localStorage.getItem(DENSITY_KEY)); } catch (eDen) { density = 'default'; }
 
-  var host = null, shadow = null, panel = null, titleEl = null, countEl = null, toggleBtn = null;
-  var headerEl = null, dockBtn = null, youBarEl = null, replyBarEl = null, miniEl = null;
+  var host = null, shadow = null, panel = null, titleEl = null, countEl = null, toggleBtn = null, densityBtn = null;
+  var headerEl = null, youBarEl = null, replyBarEl = null, miniEl = null;
   var mapScroll = null, track = null, thumbEl = null, tooltipEl = null, emptyEl = null, hintEl = null;
+  var toolsEl = null, jumpInput = null, jumpReadoutEl = null, searchInput = null, searchClearBtn = null, searchCountEl = null, searchResultsEl = null, statusEl = null;
   var globalStyle = null, globalStyleOwned = false;
 
   var convEl = null, columnEl = null, scrollerEl = null, composerEl = null;
@@ -185,32 +232,47 @@ function createController() {
   var responseByTurn = Object.create(null);
   var timeByTurn = Object.create(null);
   var durationByTurn = Object.create(null);
+  var loadedTurnMap = Object.create(null);
+  var turnInfoByTurn = Object.create(null);
+  var turnIndex = [];
+  var sliderTurns = [];
   var markedNavs = [];
+
+  var sessionsSvc = null, listUnsub = null, sessionUnsubs = [];
+  var sessionId = null, boundBinding = null, boundSession = null, outlineFace = null;
+  var outlineTurns = [], outlineSource = 'dom';
+  var lastSnapRef = null, lastTimingsRef = null, lastEventRevision = -1, lastEventChangeKind = null;
+  var snapTimingsByTurn = Object.create(null), eventTimingsByTurn = Object.create(null);
+  var timingsByTurn = Object.create(null);
+  var searchResults = [], lastSearchSig = '', searchActiveIndex = -1;
+  var pseudoLayout = false;
+  var sliderDragging = false, loadingTurn = null, jumpGen = 0;
+  var statusTimer = 0;
+
   var resizeObs = null, mutationObs = null, bodyObs = null, convObs = null;
-  var rafScroll = 0, rafMeasure = 0, timerMeasure = 0, timerAdopt = 0, timerFlash = 0, timerPin = 0, timerJump = 0, timerBodyObs = 0, rafResize = 0;
+  var rafScroll = 0, rafMeasure = 0, rafResize = 0, rafMap = 0;
+  var timerMeasure = 0, timerAdopt = 0, timerFlash = 0, timerPin = 0, timerJump = 0, timerBodyObs = 0;
+  var timerSessionBind = 0, timerSessionSnap = 0, timerSearch = 0, timerSlider = 0;
   var flashTurn = null;
   var bound = false;
-  var dock = { mode: 'right', x: null, y: null };
+
+  var dock = { mode: 'float', x: null, y: null };
   try {
     var rawDock = window.localStorage.getItem(DOCK_KEY);
-    dock = normalizeDockState(rawDock ? JSON.parse(rawDock) : null, window.innerWidth, window.innerHeight);
-  } catch (eDock) { dock = { mode: 'right', x: null, y: null }; }
+    var parsedDock = rawDock ? JSON.parse(rawDock) : null;
+    var norm = normalizeDockState(parsedDock, window.innerWidth, window.innerHeight);
+    if (norm && norm.x !== null && norm.y !== null) { dock.x = norm.x; dock.y = norm.y; }
+  } catch (eDock) { dock = { mode: 'float', x: null, y: null }; }
   var dragState = null;
   var dragListenersBound = false;
 
   function persistDock() {
-    try { window.localStorage.setItem(DOCK_KEY, JSON.stringify({ mode: dock.mode, x: dock.x, y: dock.y })); } catch (e1) {}
+    try { window.localStorage.setItem(DOCK_KEY, JSON.stringify({ mode: 'float', x: dock.x, y: dock.y })); } catch (e1) {}
   }
   function syncDockUi() {
-    if (host) host.setAttribute('data-sm-dock', dock.mode);
-    if (panel) panel.setAttribute('data-dock', dock.mode);
-    if (dockBtn) {
-      var label = strings.dragLabel ? strings.dragLabel(dock.mode, nextDockMode(dock.mode)) : strings.dock;
-      dockBtn.setAttribute('data-sm-dock', dock.mode);
-      dockBtn.setAttribute('data-sm-dock-btn', '');
-      dockBtn.setAttribute('aria-label', label);
-      dockBtn.setAttribute('title', label);
-    }
+    dock.mode = 'float';
+    if (host) host.setAttribute('data-sm-dock', 'float');
+    if (panel) panel.setAttribute('data-dock', 'float');
   }
   function bindDragListeners() {
     if (dragListenersBound) return;
@@ -232,21 +294,21 @@ function createController() {
   }
   function restoreDragOrigin(origin) {
     if (!origin) return;
-    dock.mode = origin.origMode; dock.x = origin.origX; dock.y = origin.origY;
+    dock.mode = 'float'; dock.x = origin.origX; dock.y = origin.origY;
     syncDockUi();
     if (convEl) syncGeometry(convEl, columnEl); else scheduleMeasure(0);
   }
   function onHeaderPointerDown(ev) {
     if (disposed || !ev || !host || host.style.display === 'none') return;
+    if (ev.target && ev.target.closest && ev.target.closest('input, textarea, select, button, [data-sm-tools]')) return;
     if (typeof ev.button === 'number' && ev.button !== 0) return;
     if (typeof ev.isPrimary === 'boolean' && !ev.isPrimary) return;
     if (dragState) return;
-    if (ev.target && ev.target.closest && ev.target.closest('button')) return;
     var rect = host.getBoundingClientRect();
     dragState = {
       pointerId: ev.pointerId, startX: ev.clientX, startY: ev.clientY,
       origLeft: rect.left, origTop: rect.top, width: rect.width, height: rect.height,
-      origMode: dock.mode, origX: dock.x, origY: dock.y, moved: false
+      origX: dock.x, origY: dock.y, moved: false
     };
     try { if (headerEl && headerEl.setPointerCapture && ev.pointerId !== undefined) headerEl.setPointerCapture(ev.pointerId); } catch (eCap) {}
     bindDragListeners();
@@ -264,7 +326,7 @@ function createController() {
     var clamped = clampPanelPosition({ left: dragState.origLeft + dx, top: dragState.origTop + dy, width: dragState.width, height: dragState.height }, window.innerWidth, window.innerHeight, 4);
     host.style.left = Math.round(clamped.left) + 'px';
     host.style.top = Math.round(clamped.top) + 'px';
-    dock.mode = 'float'; dock.x = clamped.left; dock.y = clamped.top;
+    dock.mode = 'float'; dock.x = Math.round(clamped.left); dock.y = Math.round(clamped.top);
     syncDockUi();
     if (ev.preventDefault) ev.preventDefault();
   }
@@ -276,13 +338,8 @@ function createController() {
     dragState = null;
     removeDragListeners();
     if (!ended.moved) { restoreDragOrigin(ended); return; }
-    var mode = snapDockMode(px, window.innerWidth, DOCK_EDGE);
-    if (mode === 'float') {
-      var clamped = clampPanelPosition({ left: ended.origLeft + (px - ended.startX), top: ended.origTop + (py - ended.startY), width: ended.width, height: ended.height }, window.innerWidth, window.innerHeight, 4);
-      dock.mode = 'float'; dock.x = clamped.left; dock.y = clamped.top;
-    } else {
-      dock.mode = mode; dock.x = null; dock.y = null;
-    }
+    var clamped = clampPanelPosition({ left: ended.origLeft + (px - ended.startX), top: ended.origTop + (py - ended.startY), width: ended.width, height: ended.height }, window.innerWidth, window.innerHeight, 4);
+    dock.mode = 'float'; dock.x = Math.round(clamped.left); dock.y = Math.round(clamped.top);
     persistDock(); syncDockUi();
     if (convEl) syncGeometry(convEl, columnEl);
     scheduleMeasure(0);
@@ -294,26 +351,9 @@ function createController() {
     removeDragListeners();
     restoreDragOrigin(ended);
   }
-  function onDockClick(ev) {
-    if (disposed) return;
-    if (ev) { ev.stopPropagation(); if (ev.preventDefault) ev.preventDefault(); }
-    var next = nextDockMode(dock.mode);
-    if (next === 'float') {
-      var rect = host ? host.getBoundingClientRect() : null;
-      dock.x = rect ? Math.round(rect.left) : 16;
-      dock.y = rect ? Math.round(rect.top) : 16;
-      var c = clampPanelPosition({ left: dock.x, top: dock.y, width: rect ? rect.width : PANEL_WIDTH, height: rect ? rect.height : 200 }, window.innerWidth, window.innerHeight, 4);
-      dock.x = c.left; dock.y = c.top;
-    } else { dock.x = null; dock.y = null; }
-    dock.mode = next;
-    persistDock(); syncDockUi();
-    if (convEl) syncGeometry(convEl, columnEl);
-    scheduleMeasure(0);
-  }
   function onHeaderDblClick(ev) {
     if (disposed || !ev) return;
-    if (ev.target && ev.target.closest && ev.target.closest('button')) return;
-    dock.mode = dock.mode === 'left' ? 'right' : 'left';
+    if (ev.target && ev.target.closest && ev.target.closest('input, textarea, select, button, [data-sm-tools]')) return;
     dock.x = null; dock.y = null;
     persistDock(); syncDockUi();
     if (convEl) syncGeometry(convEl, columnEl);
@@ -335,11 +375,27 @@ function createController() {
     globalStyleOwned = true;
   }
 
+  function syncDensityUi() {
+    if (panel) panel.setAttribute('data-density', density);
+    if (host) host.setAttribute('data-density', density);
+    if (densityBtn) {
+      var label = strings.densityName(density);
+      var next = nextDensity(density);
+      densityBtn.textContent = label;
+      densityBtn.setAttribute('data-density', density);
+      densityBtn.setAttribute('aria-label', strings.densityAria(density, next));
+      densityBtn.setAttribute('title', strings.densityAria(density, next));
+    }
+  }
+
   function buildDom() {
     host = document.createElement('aside');
     host.id = HOST_ID;
     host.setAttribute('data-dsh-session-minimap', '');
-    host.setAttribute('data-sm-dock', dock.mode);
+    host.setAttribute('data-sm-dock', 'float');
+    host.setAttribute('data-density', density);
+    host.setAttribute('data-sm-outline', outlineSource);
+    host.setAttribute('data-sm-timings', '0');
     host.style.cssText = 'all:initial;position:fixed;z-index:60;display:none;pointer-events:none;box-sizing:border-box;';
     shadow = host.attachShadow({ mode: 'open' });
     var style = document.createElement('style');
@@ -349,21 +405,37 @@ function createController() {
     panel = document.createElement('div');
     panel.className = 'panel';
     panel.setAttribute('data-sm-panel', '');
-    panel.setAttribute('data-dock', dock.mode);
+    panel.setAttribute('data-dock', 'float');
+    panel.setAttribute('data-density', density);
     panel.setAttribute('data-state', collapsed ? 'collapsed' : 'expanded');
     panel.innerHTML =
       '<div class="head" data-sm-header>' +
         '<button type="button" class="toggle" data-sm-toggle aria-label="" title=""></button>' +
-        '<span class="glyph" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14"><rect x="2" y="2.5" width="12" height="2.2" rx="1.1" fill="currentColor"/><rect x="2" y="6.9" width="8" height="2.2" rx="1.1" fill="currentColor"/><rect x="2" y="11.3" width="10.5" height="2.2" rx="1.1" fill="currentColor"/></svg></span>' +
         '<span class="grip" data-sm-grip aria-hidden="true">⋮⋮</span>' +
         '<span class="title"></span>' +
         '<span class="count" data-sm-count></span>' +
         '<span class="collapsed-meta"><span class="mini" data-sm-mini aria-live="polite" aria-atomic="true"></span></span>' +
-        '<button type="button" class="dock-btn" data-sm-dock data-sm-dock-btn aria-label="" title=""></button>' +
+        '<button type="button" class="density-btn" data-sm-density-btn aria-label="" title=""></button>' +
       '</div>' +
       '<div class="you-bar" data-sm-you-bar><span class="bar-badge"></span><span class="bar-hint"></span></div>' +
       '<div class="mapwrap"><div class="map" data-sm-map-scroll><div class="track" data-sm-track><div class="thumb" data-sm-thumb></div></div></div><div class="empty" data-sm-empty></div></div>' +
       '<div class="reply-bar" data-sm-reply-bar><span class="bar-badge"></span><span class="bar-hint"></span></div>' +
+      '<section class="tools" data-sm-tools>' +
+        '<div class="tools-head"><span class="tools-title"></span><span class="status" data-sm-status role="status" aria-live="polite"></span></div>' +
+        '<div class="tool-row jump-row">' +
+          '<label class="tool-k" for="dsh-sm-jump"></label>' +
+          '<input type="range" class="jump" id="dsh-sm-jump" data-sm-jump min="0" max="0" step="1" value="0" aria-label="">' +
+          '<span class="jump-readout" data-sm-jump-readout></span>' +
+        '</div>' +
+        '<div class="tool-row search-row">' +
+          '<div class="search-box">' +
+            '<input type="search" class="search" data-sm-search placeholder="" aria-label="" autocomplete="off" spellcheck="false" maxlength="120" aria-controls="dsh-sm-search-results" role="combobox" aria-autocomplete="list" aria-expanded="false">' +
+            '<button type="button" class="search-clear" data-sm-search-clear aria-label="" title="" hidden>×</button>' +
+          '</div>' +
+        '</div>' +
+        '<div class="search-meta" data-sm-search-count role="status" aria-live="polite"></div>' +
+        '<div class="search-results" id="dsh-sm-search-results" data-sm-search-results role="listbox" aria-label=""></div>' +
+      '</section>' +
       '<div class="hint" data-sm-hint></div>' +
       '<div class="drag-hint" data-sm-drag-hint></div>' +
       '<div class="tooltip" id="dsh-sm-tooltip" data-sm-tooltip data-visible="false" role="tooltip"></div>';
@@ -373,7 +445,7 @@ function createController() {
     titleEl = panel.querySelector('.title');
     countEl = panel.querySelector('[data-sm-count]');
     toggleBtn = panel.querySelector('[data-sm-toggle]');
-    dockBtn = panel.querySelector('[data-sm-dock]');
+    densityBtn = panel.querySelector('[data-sm-density-btn]');
     youBarEl = panel.querySelector('[data-sm-you-bar]');
     replyBarEl = panel.querySelector('[data-sm-reply-bar]');
     miniEl = panel.querySelector('[data-sm-mini]');
@@ -383,6 +455,14 @@ function createController() {
     thumbEl = panel.querySelector('[data-sm-thumb]');
     tooltipEl = panel.querySelector('[data-sm-tooltip]');
     emptyEl = panel.querySelector('[data-sm-empty]');
+    toolsEl = panel.querySelector('[data-sm-tools]');
+    jumpInput = panel.querySelector('[data-sm-jump]');
+    jumpReadoutEl = panel.querySelector('[data-sm-jump-readout]');
+    searchInput = panel.querySelector('[data-sm-search]');
+    searchClearBtn = panel.querySelector('[data-sm-search-clear]');
+    searchCountEl = panel.querySelector('[data-sm-search-count]');
+    searchResultsEl = panel.querySelector('[data-sm-search-results]');
+    statusEl = panel.querySelector('[data-sm-status]');
 
     titleEl.textContent = strings.title;
     hintEl.textContent = strings.tipHint;
@@ -399,13 +479,40 @@ function createController() {
       replyBarEl.querySelector('.bar-badge').textContent = strings.replyBar;
       replyBarEl.querySelector('.bar-hint').textContent = strings.replyHint;
     }
-    syncDockUi();
-    syncToggleUi();
+    if (toolsEl) {
+      toolsEl.setAttribute('aria-label', strings.toolsTitle);
+      var toolsTitle = toolsEl.querySelector('.tools-title');
+      if (toolsTitle) toolsTitle.textContent = strings.toolsTitle;
+    }
+    if (jumpInput) {
+      jumpInput.setAttribute('aria-label', strings.jumpAria);
+      var jk = panel.querySelector('.tool-k');
+      if (jk) jk.textContent = strings.jumpLabel;
+    }
+    if (searchInput) {
+      searchInput.setAttribute('placeholder', strings.searchPlaceholder);
+      searchInput.setAttribute('aria-label', strings.searchLabel);
+    }
+    if (searchClearBtn) {
+      searchClearBtn.setAttribute('aria-label', strings.searchClear);
+      searchClearBtn.setAttribute('title', strings.searchClear);
+    }
+    if (searchCountEl) searchCountEl.textContent = '';
+    if (tooltipEl) tooltipEl.setAttribute('id', 'dsh-sm-tooltip');
 
     toggleBtn.innerHTML = '<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M3 4h10M3 8h7M3 12h10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>';
-    dockBtn.innerHTML = '<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M6 2.8v10.4" stroke="currentColor" stroke-width="1.5"/></svg>';
+    syncDockUi();
+    syncDensityUi();
+    syncToggleUi();
+
     toggleBtn.addEventListener('click', function (ev) { ev.stopPropagation(); setCollapsed(!collapsed, true); });
-    dockBtn.addEventListener('click', onDockClick);
+    densityBtn.addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      density = nextDensity(density);
+      try { window.localStorage.setItem(DENSITY_KEY, density); } catch (e) {}
+      syncDensityUi();
+      scheduleMeasure(0);
+    });
     headerEl.addEventListener('pointerdown', onHeaderPointerDown);
     headerEl.addEventListener('dblclick', onHeaderDblClick);
 
@@ -414,12 +521,34 @@ function createController() {
     track.addEventListener('mouseout', onTrackOut);
     track.addEventListener('focusin', onTrackFocusIn);
     track.addEventListener('focusout', onTrackFocusOut);
-    mapScroll.addEventListener('scroll', function () {
-      if (tooltipEl.getAttribute('data-visible') === 'true') {
-        var t = hoverTurn !== null ? hoverTurn : focusTurn;
-        if (t !== null && scopeEls[t]) positionTooltip(scopeEls[t]);
-      }
-    }, { passive: true });
+    mapScroll.addEventListener('scroll', onMapScroll, { passive: true });
+
+    if (jumpInput) {
+      jumpInput.addEventListener('pointerdown', function () { sliderDragging = true; });
+      jumpInput.addEventListener('input', onJumpInput);
+      jumpInput.addEventListener('change', onJumpChange);
+      jumpInput.addEventListener('blur', function () { sliderDragging = false; });
+    }
+    if (searchInput) {
+      searchInput.addEventListener('input', onSearchInput);
+      searchInput.addEventListener('keydown', onSearchKeyDown);
+    }
+    if (searchClearBtn) {
+      searchClearBtn.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        if (searchInput) { searchInput.value = ''; searchInput.focus(); }
+        updateSearchOutput();
+      });
+    }
+    if (searchResultsEl) {
+      searchResultsEl.addEventListener('click', function (ev) {
+        var btn = ev.target && ev.target.closest ? ev.target.closest('[data-sm-search-result]') : null;
+        if (!btn) return;
+        var t = Number(btn.getAttribute('data-turn'));
+        if (!isFinite(t)) return;
+        jumpToTurn(t, 'start');
+      });
+    }
     document.body.appendChild(host);
   }
 
@@ -434,13 +563,16 @@ function createController() {
 
   function setCollapsed(next, persist) {
     if (disposed) return;
+    var wasInside = !!(panel && document.activeElement && panel.contains(document.activeElement));
     collapsed = Boolean(next);
     if (persist) { try { window.localStorage.setItem(COLLAPSE_KEY, collapsed ? '1' : '0'); } catch (e) {} }
+    if (collapsed) { sliderDragging = false; if (panel) panel.classList.remove('search-open'); }
     syncToggleUi();
     if (host) {
       if (collapsed) hideTooltip();
       scheduleMeasure(0);
     }
+    if (collapsed && wasInside && toggleBtn) { try { toggleBtn.focus(); } catch (eFocus) {} }
   }
 
   function scopeFromEvent(target) {
@@ -459,7 +591,7 @@ function createController() {
     var scopeEl = scopeFromEvent(btn);
     var turn = turnOf(scopeEl);
     if (turn === null) return;
-    jumpToEdge(turn, btn.getAttribute('data-sm-edge'));
+    jumpToTurn(turn, btn.getAttribute('data-sm-edge'));
   }
   function onTrackOver(ev) {
     var scopeEl = scopeFromEvent(ev.target);
@@ -496,14 +628,20 @@ function createController() {
     else hideTooltip();
   }
 
+  function infoFor(turn) {
+    var info = turnInfoByTurn[turn];
+    if (info) return info;
+    return { turn: turn, prompt: promptByTurn[turn] || '', response: responseByTurn[turn] || '', loaded: !!loadedTurnMap[turn], userTime: '', replyTime: '', userFull: '', replyFull: '', duration: '', seq: null };
+  }
   function showTooltip(turn, scopeEl) {
     if (!tooltipEl || collapsed) return;
-    var prompt = promptByTurn[turn] || '';
-    var response = responseByTurn[turn] || '';
-    var info = timeByTurn[turn] || {};
-    var userTime = info.user || '';
-    var replyTime = info.reply || '';
-    var dur = durationByTurn[turn] || '';
+    var info = infoFor(turn);
+    var prompt = info.prompt || '';
+    var response = info.response || '';
+    var loaded = !!info.loaded || !!loadedTurnMap[turn];
+    var userFull = info.userFull || info.userTime || (loaded ? strings.noTime : strings.unloaded);
+    var replyFull = info.replyFull || info.replyTime || (loaded ? strings.noTime : strings.unloaded);
+    var dur = info.duration || '';
     tooltipEl.style.left = '8px';
     tooltipEl.style.top = '8px';
     tooltipEl.innerHTML =
@@ -511,14 +649,14 @@ function createController() {
         (dur ? '<span class="tip-dur" data-sm-duration>' + esc(strings.duration(dur)) + '</span>' : '') +
       '</div>' +
       '<div class="tip-row"><span class="tip-k">' + esc(strings.promptLabel) + '</span><div class="tip-v">' +
-        '<span class="tip-time" data-sm-time="user">' + esc(userTime || strings.noTime) + '</span>' +
+        '<span class="tip-time" data-sm-time="user">' + esc(userFull) + '</span>' +
         '<span class="tip-text' + (prompt ? '' : ' is-empty') + '">' + esc(prompt || strings.emptyPreview) + '</span>' +
       '</div></div>' +
       '<div class="tip-row"><span class="tip-k">' + esc(strings.responseLabel) + '</span><div class="tip-v">' +
-        '<span class="tip-time" data-sm-time="reply">' + esc(replyTime || strings.noTime) + '</span>' +
+        '<span class="tip-time" data-sm-time="reply">' + esc(replyFull) + '</span>' +
         '<span class="tip-text' + (response ? '' : ' is-empty') + '">' + esc(response || strings.emptyPreview) + '</span>' +
       '</div></div>' +
-      '<div class="tip-hint">' + esc(strings.tipHint) + '</div>';
+      '<div class="tip-hint">' + esc(loaded ? strings.tipHint : strings.unloadedHint) + '</div>';
     tooltipEl.setAttribute('data-visible', 'true');
     positionTooltip(scopeEl);
   }
@@ -527,7 +665,7 @@ function createController() {
     var sr = scopeEl.getBoundingClientRect();
     var vw = window.innerWidth;
     var vh = window.innerHeight;
-    var tw = tooltipEl.offsetWidth || Math.min(260, vw - 16);
+    var tw = tooltipEl.offsetWidth || Math.min(276, vw - 16);
     var th = tooltipEl.offsetHeight || 140;
     var left = sr.left - tw - 10;
     if (left < 8) {
@@ -573,6 +711,392 @@ function createController() {
     }
     return '';
   }
+
+  /* ---------- session service integration (lazy, optional) ---------- */
+
+  function outlineEqual(a, b) {
+    if (a === b) return true;
+    if (!a || !b || a.length !== b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i].turn !== b[i].turn || a[i].seq !== b[i].seq || a[i].prompt !== b[i].prompt || a[i].response !== b[i].response) return false;
+    }
+    return true;
+  }
+  function timingsEqual(a, b) {
+    var ka = [], kb = [];
+    for (var k in a) if (has(a, k)) ka.push(k);
+    for (var k2 in b) if (has(b, k2)) kb.push(k2);
+    if (ka.length !== kb.length) return false;
+    for (var i = 0; i < ka.length; i++) {
+      var key = ka[i];
+      if (!has(b, key)) return false;
+      if (a[key].startTime !== b[key].startTime || a[key].endTime !== b[key].endTime) return false;
+    }
+    return true;
+  }
+  function has(obj, key) { return Object.prototype.hasOwnProperty.call(obj, key); }
+  function updateOutlineAttr() {
+    if (host) host.setAttribute('data-sm-outline', outlineSource);
+  }
+  function readOutlineFace() {
+    if (!outlineFace || typeof outlineFace.getSnapshot !== 'function') {
+      if (outlineSource !== 'dom' || outlineTurns.length) { outlineTurns = []; outlineSource = 'dom'; updateOutlineAttr(); scheduleMeasure(0); }
+      return;
+    }
+    var raw;
+    try { raw = outlineFace.getSnapshot(); } catch (e) { return; }
+    var next = normalizeOutline(raw);
+    var changed = !outlineEqual(next, outlineTurns);
+    outlineTurns = next;
+    outlineSource = next.length ? 'outline' : 'dom';
+    updateOutlineAttr();
+    if (changed) scheduleMeasure(0);
+  }
+  function onOutlineFaceChange() { if (!disposed) readOutlineFace(); }
+  function scheduleSessionSnapshot() {
+    if (disposed || timerSessionSnap) return;
+    timerSessionSnap = setTimeout(function () {
+      timerSessionSnap = 0;
+      if (!disposed) readSessionSnapshot();
+    }, 150);
+  }
+  function timingsFaceOf(snap) {
+    if (!snap) return null;
+    if (snap.turnTimings) return snap.turnTimings;
+    if (snap.chat && snap.chat.legacy && snap.chat.legacy.turnTimings) return snap.chat.legacy.turnTimings;
+    if (snap.legacy && snap.legacy.turnTimings) return snap.legacy.turnTimings;
+    return null;
+  }
+  function timingCount(obj) {
+    var n = 0;
+    for (var k in obj) if (has(obj, k)) n++;
+    return n;
+  }
+  function mergeTimings(base, override) {
+    var out = Object.create(null);
+    var k;
+    for (k in base) if (has(base, k)) out[k] = base[k];
+    for (k in override) if (has(override, k)) out[k] = override[k];
+    return out;
+  }
+  function readSessionSnapshot() {
+    if (disposed || !boundSession) return;
+    var changed = false;
+    var snap = null;
+    if (typeof boundSession.getSnapshot === 'function') {
+      try { snap = boundSession.getSnapshot(); } catch (e) { snap = null; }
+    }
+    if (snap) {
+      var tt = timingsFaceOf(snap);
+      if (tt !== lastTimingsRef) {
+        lastTimingsRef = tt;
+        var nextSnap = Object.create(null);
+        function addTiming(k, v) {
+          var turn = Number(k);
+          if (!isFinite(turn) || !Number.isInteger(turn) || turn < 0) return;
+          if (!v || typeof v !== 'object' || !isFiniteNumber(v.startTime)) return;
+          var entry = { startTime: v.startTime };
+          if (isFiniteNumber(v.endTime)) entry.endTime = v.endTime;
+          nextSnap[turn] = entry;
+        }
+        try {
+          if (tt && typeof tt.forEach === 'function') tt.forEach(function (v, k) { addTiming(k, v); });
+          else if (tt && typeof tt === 'object') { for (var kk in tt) if (has(tt, kk)) addTiming(kk, tt[kk]); }
+        } catch (eMap) {}
+        snapTimingsByTurn = nextSnap;
+        changed = true;
+      }
+      lastSnapRef = snap;
+    }
+    try {
+      var es = boundSession.eventSource;
+      if (es && typeof es.getSnapshot === 'function') {
+        var esSnap = es.getSnapshot();
+        if (esSnap && esSnap.revision !== lastEventRevision) {
+          lastEventRevision = esSnap.revision;
+          var ch = esSnap.change || null;
+          lastEventChangeKind = ch && ch.kind ? ch.kind : null;
+          var folded = foldTurnTimings(esSnap.entries);
+          if (!timingsEqual(folded, eventTimingsByTurn)) {
+            eventTimingsByTurn = folded;
+            changed = true;
+          }
+        }
+      }
+    } catch (eSrc) {}
+    var merged = mergeTimings(eventTimingsByTurn, snapTimingsByTurn);
+    if (!timingsEqual(merged, timingsByTurn)) {
+      timingsByTurn = merged;
+      changed = true;
+    }
+    if (host) host.setAttribute('data-sm-timings', String(timingCount(timingsByTurn)));
+    if (changed) scheduleMeasure(0);
+  }
+  function scheduleSessionBind(delay) {
+    if (disposed) return;
+    if (timerSessionBind) { clearTimeout(timerSessionBind); timerSessionBind = 0; }
+    timerSessionBind = setTimeout(function () {
+      timerSessionBind = 0;
+      if (!disposed) bindCurrentSession();
+    }, typeof delay === 'number' ? delay : 30);
+  }
+  function detachSession() {
+    for (var i = 0; i < sessionUnsubs.length; i++) { try { var u = sessionUnsubs[i]; if (typeof u === 'function') u(); } catch (e) {} }
+    sessionUnsubs = [];
+    outlineFace = null; boundBinding = null; boundSession = null; sessionId = null;
+    lastSnapRef = null; lastTimingsRef = null; lastEventRevision = -1; lastEventChangeKind = null;
+    outlineTurns = []; outlineSource = 'dom';
+    snapTimingsByTurn = Object.create(null); eventTimingsByTurn = Object.create(null);
+    timingsByTurn = Object.create(null);
+    if (host) host.setAttribute('data-sm-timings', '0');
+    jumpGen++;
+    loadingTurn = null;
+    promptByTurn = Object.create(null);
+    responseByTurn = Object.create(null);
+    searchResults = [];
+    lastSearchSig = '';
+    if (searchResultsEl) searchResultsEl.textContent = '';
+    updateOutlineAttr();
+  }
+  function bindSessions() {
+    if (sessionsSvc) return;
+    sessionsSvc = getService(ctx, 'sessions');
+    if (!sessionsSvc) return;
+    try {
+      if (sessionsSvc.list && typeof sessionsSvc.list.subscribe === 'function') {
+        listUnsub = sessionsSvc.list.subscribe(function () { scheduleSessionBind(0); });
+      }
+    } catch (e) { listUnsub = null; }
+    bindCurrentSession();
+  }
+  function bindCurrentSession() {
+    if (disposed || !sessionsSvc) return;
+    var list = null;
+    try { list = sessionsSvc.list && typeof sessionsSvc.list.getSnapshot === 'function' ? sessionsSvc.list.getSnapshot() : null; } catch (e) { list = null; }
+    var id = list && list.current ? String(list.current) : null;
+    if (!id) {
+      var c = findConversation(convEl);
+      if (c) id = c.getAttribute('data-conversation-session') || null;
+    }
+    if (!id) {
+      if (sessionId || boundSession || outlineTurns.length) { detachSession(); scheduleMeasure(0); }
+      return;
+    }
+    if (id === sessionId && boundSession) return;
+    detachSession();
+    sessionId = id;
+    var binding = null;
+    try { if (typeof sessionsSvc.binding === 'function') binding = sessionsSvc.binding(id); } catch (e) { binding = null; }
+    var session = binding && binding.session ? binding.session : null;
+    if (!session) { scheduleMeasure(0); return; }
+    boundBinding = binding; boundSession = session;
+    try {
+      if (session.projections && typeof session.projections.faceOf === 'function') {
+        outlineFace = session.projections.faceOf('turnOutline');
+        if (outlineFace && typeof outlineFace.subscribe === 'function') {
+          var uo = outlineFace.subscribe(function () { onOutlineFaceChange(); });
+          if (typeof uo === 'function') sessionUnsubs.push(uo);
+        }
+        readOutlineFace();
+      }
+    } catch (eProj) { outlineFace = null; outlineTurns = []; outlineSource = 'dom'; updateOutlineAttr(); }
+    try {
+      if (typeof session.subscribe === 'function') {
+        var us = session.subscribe(function () { scheduleSessionSnapshot(); });
+        if (typeof us === 'function') sessionUnsubs.push(us);
+      }
+    } catch (eSub) {}
+    try {
+      if (session.eventSource && typeof session.eventSource.subscribe === 'function') {
+        var ue = session.eventSource.subscribe(function () { scheduleSessionSnapshot(); });
+        if (typeof ue === 'function') sessionUnsubs.push(ue);
+      }
+    } catch (eEvt) {}
+    readSessionSnapshot();
+    scheduleMeasure(0);
+  }
+  function detachSessions() {
+    detachSession();
+    try { if (typeof listUnsub === 'function') listUnsub(); } catch (e) {}
+    listUnsub = null;
+    sessionsSvc = null;
+  }
+
+  /* ---------- search + slider UI ---------- */
+
+  function setStatus(text) {
+    if (!statusEl) return;
+    statusEl.textContent = text || '';
+    if (statusTimer) { clearTimeout(statusTimer); statusTimer = 0; }
+    if (text) statusTimer = setTimeout(function () { statusTimer = 0; if (statusEl) statusEl.textContent = ''; }, 5000);
+  }
+
+  function updateSearchOutput() {
+    if (!searchInput || !searchResultsEl || !searchCountEl) return;
+    var raw = searchInput.value || '';
+    var q = raw.replace(/\s+/g, ' ').trim().slice(0, 120);
+    var results = q ? searchTurns(turnIndex, q, { limit: SEARCH_LIMIT, context: 24 }) : [];
+    searchResults = results;
+    if (searchClearBtn) searchClearBtn.hidden = !raw;
+    var sig = q + '\u0001' + results.map(function (r) {
+      return r.turn + ':' + r.fields.map(function (f) { return f.field + '|' + f.prefix + '|' + f.match + '|' + f.suffix; }).join(',');
+    }).join('\u0002');
+    if (sig === lastSearchSig) { updateSearchMeta(q, results); return; }
+    lastSearchSig = sig;
+    searchResultsEl.textContent = '';
+    searchActiveIndex = -1;
+    if (searchInput) searchInput.setAttribute('aria-activedescendant', '');
+    updateSearchMeta(q, results);
+    if (!q || !results.length) return;
+    for (var i = 0; i < results.length; i++) {
+      var res = results[i];
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'result';
+      btn.setAttribute('role', 'option');
+      btn.setAttribute('aria-selected', 'false');
+      btn.setAttribute('data-sm-search-result', '');
+      btn.setAttribute('data-turn', String(res.turn));
+      btn.id = 'dsh-sm-opt-' + i;
+      btn.tabIndex = -1;
+      var ariaParts = [];
+      for (var af = 0; af < res.fields.length; af++) {
+        var afld = res.fields[af];
+        ariaParts.push((afld.field === 'prompt' ? strings.searchYou : strings.searchReply) + ': ' + (afld.prefix + afld.match + afld.suffix));
+      }
+      btn.setAttribute('aria-label', strings.searchGo(res.turn) + ' · ' + ariaParts.join(' / '));
+      var head = document.createElement('span');
+      head.className = 'result-turn';
+      var info = turnInfoByTurn[res.turn];
+      head.textContent = 'T' + res.turn + (info && info.userTime ? ' · ' + info.userTime : '');
+      btn.appendChild(head);
+      for (var f = 0; f < res.fields.length; f++) {
+        var fld = res.fields[f];
+        var line = document.createElement('span');
+        line.className = 'result-line';
+        var kind = document.createElement('span');
+        kind.className = 'result-kind';
+        kind.textContent = fld.field === 'prompt' ? strings.searchYou : strings.searchReply;
+        var txt = document.createElement('span');
+        txt.className = 'result-text';
+        if (fld.prefix) txt.appendChild(document.createTextNode(fld.prefix));
+        var mark = document.createElement('mark');
+        mark.setAttribute('data-sm-search-mark', '');
+        mark.textContent = fld.match;
+        txt.appendChild(mark);
+        if (fld.suffix) txt.appendChild(document.createTextNode(fld.suffix));
+        line.appendChild(kind);
+        line.appendChild(txt);
+        btn.appendChild(line);
+      }
+      searchResultsEl.appendChild(btn);
+    }
+  }
+  function updateSearchMeta(q, results) {
+    if (searchInput) searchInput.setAttribute('aria-expanded', (q && results.length) ? 'true' : 'false');
+    if (!searchCountEl) return;
+    if (!q) { searchCountEl.textContent = ''; return; }
+    if (!results.length) { searchCountEl.textContent = strings.searchEmpty; return; }
+    searchCountEl.textContent = strings.searchCount(results.length, results.length >= SEARCH_LIMIT);
+  }
+  function setSearchActive(index) {
+    if (!searchResultsEl) return;
+    searchActiveIndex = index;
+    var btns = searchResultsEl.querySelectorAll('[data-sm-search-result]');
+    for (var i = 0; i < btns.length; i++) {
+      var selected = i === index;
+      btns[i].setAttribute('aria-selected', selected ? 'true' : 'false');
+      if (selected && searchInput) searchInput.setAttribute('aria-activedescendant', btns[i].id || '');
+      if (selected) { try { btns[i].scrollIntoView({ block: 'nearest' }); } catch (e) {} }
+    }
+    if (index < 0 && searchInput) searchInput.setAttribute('aria-activedescendant', '');
+  }
+  function onSearchInput() {
+    if (searchClearBtn && searchInput) searchClearBtn.hidden = !searchInput.value;
+    if (timerSearch) { clearTimeout(timerSearch); timerSearch = 0; }
+    var q = searchInput ? searchInput.value : '';
+    if (!q) { updateSearchOutput(); return; }
+    timerSearch = setTimeout(function () { timerSearch = 0; if (!disposed) updateSearchOutput(); }, 70);
+  }
+  function onSearchKeyDown(ev) {
+    if (!ev || ev.isComposing || ev.keyCode === 229) return;
+    if (timerSearch) { clearTimeout(timerSearch); timerSearch = 0; updateSearchOutput(); }
+    if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+      if (searchResults.length) {
+        ev.preventDefault();
+        var delta = ev.key === 'ArrowDown' ? 1 : -1;
+        var nextIdx;
+        if (searchActiveIndex < 0) nextIdx = delta > 0 ? 0 : searchResults.length - 1;
+        else nextIdx = (searchActiveIndex + delta + searchResults.length) % searchResults.length;
+        setSearchActive(nextIdx);
+      }
+      return;
+    }
+    if (ev.key === 'Enter') {
+      if (searchResults.length) {
+        ev.preventDefault();
+        var chosen = searchActiveIndex >= 0 && searchActiveIndex < searchResults.length ? searchResults[searchActiveIndex] : searchResults[0];
+        jumpToTurn(chosen.turn, 'start');
+      }
+    } else if (ev.key === 'Escape') {
+      ev.preventDefault();
+      if (searchInput) searchInput.value = '';
+      updateSearchOutput();
+    }
+  }
+  function onSearchResultClick(ev) {
+    var btn = ev.target && ev.target.closest ? ev.target.closest('[data-sm-search-result]') : null;
+    if (!btn) return;
+    var t = Number(btn.getAttribute('data-turn'));
+    if (isFinite(t)) jumpToTurn(t, 'start');
+  }
+
+  function updateJumpUi(rebuild) {
+    if (!jumpInput) return;
+    var turns = sliderTurns;
+    if (rebuild !== false) {
+      turns = [];
+      for (var i = 0; i < turnIndex.length; i++) turns.push(turnIndex[i].turn);
+      sliderTurns = turns;
+    }
+    if (!turns.length) {
+      jumpInput.disabled = true;
+      jumpInput.min = '0'; jumpInput.max = '0'; jumpInput.value = '0';
+      if (jumpReadoutEl) jumpReadoutEl.textContent = strings.jumpReadout(null, 0);
+      return;
+    }
+    jumpInput.disabled = false;
+    jumpInput.min = '0';
+    jumpInput.max = String(turns.length - 1);
+    var idx = 0;
+    if (activeTurn !== null) { var found = turns.indexOf(activeTurn); if (found >= 0) idx = found; }
+    if (!sliderDragging) jumpInput.value = String(idx);
+    var shown = activeTurn !== null && turns.indexOf(activeTurn) >= 0 ? activeTurn : turns[idx];
+    if (jumpReadoutEl) jumpReadoutEl.textContent = strings.jumpReadout(shown, turns.length);
+  }
+  function onJumpInput() {
+    if (!jumpInput) return;
+    sliderDragging = true;
+    var idx = Number(jumpInput.value);
+    if (!isFinite(idx)) idx = 0;
+    var turn = sliderTurns[idx];
+    if (jumpReadoutEl) jumpReadoutEl.textContent = strings.jumpReadout(turn === undefined ? null : turn, sliderTurns.length);
+    if (timerSlider) { clearTimeout(timerSlider); timerSlider = 0; }
+    if (turn === undefined) return;
+    timerSlider = setTimeout(function () {
+      timerSlider = 0;
+      if (!disposed) jumpToTurn(turn, 'start');
+    }, 160);
+  }
+  function onJumpChange() {
+    if (timerSlider) { clearTimeout(timerSlider); timerSlider = 0; }
+    var idx = jumpInput ? Number(jumpInput.value) : NaN;
+    sliderDragging = false;
+    var turn = isFinite(idx) ? sliderTurns[idx] : undefined;
+    if (turn !== undefined) jumpToTurn(turn, 'start');
+  }
+
+  /* ---------- native rail, scroll, attach ---------- */
 
   function clearNativeRail() {
     for (var i = 0; i < markedNavs.length; i++) {
@@ -635,7 +1159,6 @@ function createController() {
     composerEl = null;
     convEl = null; columnEl = null; scrollerEl = null;
   }
-
   function attachConversation(conv, column, scroller) {
     convEl = conv; columnEl = column; scrollerEl = scroller;
     try { scroller.addEventListener('scroll', onScroll, { passive: true }); } catch (e) {}
@@ -664,7 +1187,6 @@ function createController() {
       } catch (e3) {}
     }
   }
-
   function detachAll() {
     detachConversation();
     if (bodyObs) { try { bodyObs.disconnect(); } catch (e) {} bodyObs = null; }
@@ -677,7 +1199,6 @@ function createController() {
       if (!disposed) updateScrollUi();
     });
   }
-
   function scheduleScroll() {
     if (disposed || rafScroll) return;
     rafScroll = requestAnimationFrame(function () {
@@ -685,7 +1206,6 @@ function createController() {
       if (!disposed) updateScrollUi();
     });
   }
-
   function scheduleMeasure(delay) {
     if (disposed) return;
     var d = typeof delay === 'number' ? delay : 80;
@@ -699,7 +1219,6 @@ function createController() {
       });
     }, Math.max(0, d));
   }
-
   function scheduleAdopt() {
     if (disposed || timerAdopt) return;
     timerAdopt = setTimeout(function () {
@@ -724,40 +1243,34 @@ function createController() {
       var pr = comp.getBoundingClientRect();
       if (pr.height > 0 && pr.top > cr.top + 100) bottom = Math.min(bottom, pr.top - 6);
     }
-    var minPanelH = collapsed ? 40 : 140;
-    var height = Math.max(minPanelH, bottom - top);
-    var w = collapsed ? COLLAPSED_WIDTH : PANEL_WIDTH;
+    var minPanelH = collapsed ? 40 : 220;
+    var available = Math.max(minPanelH, bottom - top);
+    var w = collapsed ? COLLAPSED_WIDTH : (density === 'minimal' ? MINIMAL_WIDTH : PANEL_WIDTH);
     w = Math.min(w, Math.max(80, vw - 8));
-    var left;
-    var finalTop;
-    if (dock.mode === 'left') {
-      left = 8;
-      finalTop = Math.max(4, Math.min(top, vh - minPanelH - 4));
-    } else if (dock.mode === 'float') {
-      var wantX = dock.x === null ? 16 : dock.x;
-      var wantY = dock.y === null ? 16 : dock.y;
-      var clamped = clampPanelPosition({ left: wantX, top: wantY, width: w, height: Math.max(minPanelH, Math.min(height, vh - 8)) }, vw, vh, 4);
-      left = clamped.left;
-      finalTop = clamped.top;
-      if (dock.x !== clamped.left || dock.y !== clamped.top) {
-        dock.x = clamped.left; dock.y = clamped.top;
-        persistDock();
-      }
+    var height = collapsed ? 40 : Math.min(MAX_PANEL_HEIGHT, available);
+    var wantX, wantY;
+    if (dock.x !== null && dock.y !== null) {
+      wantX = dock.x; wantY = dock.y;
     } else {
       var colRect = column ? column.getBoundingClientRect() : null;
       if (colRect && colRect.width > 0) {
         var gutter = cr.right - colRect.right;
-        if (gutter >= w + 12) left = colRect.right + 6;
-        else left = cr.right - w - 8;
+        if (gutter >= w + 12) wantX = colRect.right + 6;
+        else wantX = cr.right - w - 8;
       } else {
-        left = cr.right - w - 8;
+        wantX = cr.right - w - 8;
       }
-      left = Math.max(cr.left + 6, Math.min(left, cr.right - w - 6));
-      finalTop = Math.max(4, Math.min(top, vh - minPanelH - 4));
+      wantX = Math.max(cr.left + 6, Math.min(wantX, cr.right - w - 6));
+      wantY = cr.top + 14;
     }
-    left = Math.max(4, Math.min(left, vw - w - 4));
-    if (collapsed) height = 40;
-    var finalHeight = Math.max(minPanelH, Math.min(height, vh - finalTop - 4));
+    var clamped = clampPanelPosition({ left: wantX, top: wantY, width: w, height: height }, vw, vh, 4);
+    var left = clamped.left;
+    var finalTop = clamped.top;
+    if (dock.x !== null && dock.y !== null && (dock.x !== left || dock.y !== finalTop)) {
+      dock.x = left; dock.y = finalTop;
+      persistDock();
+    }
+    var finalHeight = collapsed ? 40 : Math.max(minPanelH, Math.min(height, vh - finalTop - 4));
     host.style.left = Math.round(left) + 'px';
     host.style.top = Math.round(finalTop) + 'px';
     host.style.width = w + 'px';
@@ -770,8 +1283,77 @@ function createController() {
   }
   function updateMini() {
     if (!miniEl) return;
-    if (activeTurn === null || scopes.length === 0) { miniEl.textContent = scopes.length ? strings.count(scopes.length) : ''; return; }
-    miniEl.textContent = 'T' + activeTurn + '/' + scopes.length + ' · ' + strings.count(scopes.length);
+    var total = turnIndex.length || scopes.length;
+    if (activeTurn === null || total === 0) { miniEl.textContent = total ? strings.count(total) : ''; return; }
+    miniEl.textContent = 'T' + activeTurn + '/' + total + ' · ' + strings.count(total);
+  }
+
+  function rebuildTurnIndex(nextPrompt, nextResponse, nextTime, nextDuration) {
+    loadedTurnMap = Object.create(null);
+    for (var s = 0; s < scopes.length; s++) loadedTurnMap[scopes[s].turn] = true;
+    var map = Object.create(null);
+    var outlineSeen = Object.create(null);
+    function add(turn, o) {
+      var tm = timingsByTurn[turn] || {};
+      var dom = (nextTime && nextTime[turn]) || {};
+      var loaded = !!loadedTurnMap[turn];
+      var prompt = (o && o.prompt) || (nextPrompt && nextPrompt[turn]) || '';
+      var response = (o && o.response) || (nextResponse && nextResponse[turn]) || '';
+      var dtS = formatEventDateTime(tm.startTime);
+      var dtE = formatEventDateTime(tm.endTime);
+      var userShort = dtS ? (density === 'minimal' ? dtS.time : dtS.short + ' ' + dtS.time) : (dom.user || '');
+      var replyShort = dtE ? (density === 'minimal' ? dtE.time : dtE.short + ' ' + dtE.time) : (dom.reply || '');
+      var userFull = dtS ? dtS.full : (dom.user || '');
+      var replyFull = dtE ? dtE.full : (dom.reply || '');
+      var dur = '';
+      if (isFiniteNumber(tm.startTime) && isFiniteNumber(tm.endTime)) dur = formatDurationRange(tm.startTime, tm.endTime, strings.lang);
+      else if (nextDuration && nextDuration[turn]) dur = nextDuration[turn];
+      map[turn] = {
+        turn: turn, seq: o && o.seq !== undefined ? o.seq : null,
+        prompt: prompt, response: response, loaded: loaded,
+        userTime: userShort, replyTime: replyShort, userFull: userFull, replyFull: replyFull,
+        duration: dur, startMs: tm.startTime, endMs: tm.endTime
+      };
+    }
+    if (outlineSource === 'outline') {
+      for (var i = 0; i < outlineTurns.length; i++) {
+        var o = outlineTurns[i];
+        outlineSeen[o.turn] = true;
+        add(o.turn, o);
+      }
+    }
+    for (var t = 0; t < scopes.length; t++) {
+      var turn = scopes[t].turn;
+      if (!outlineSeen[turn]) add(turn, { seq: null, prompt: '', response: '' });
+    }
+    var arr = [];
+    for (var k in map) if (has(map, k)) arr.push(map[k]);
+    arr.sort(function (a, b) { return a.turn - b.turn; });
+    turnInfoByTurn = map;
+    turnIndex = arr;
+  }
+
+  function buildPseudoScopes() {
+    var pseudo = [];
+    var acc = 0;
+    var scopesByTurn = Object.create(null);
+    for (var si = 0; si < scopes.length; si++) scopesByTurn[scopes[si].turn] = scopes[si];
+    var outlineByTurn = Object.create(null);
+    for (var oi = 0; oi < outlineTurns.length; oi++) outlineByTurn[outlineTurns[oi].turn] = outlineTurns[oi];
+    for (var i = 0; i < turnIndex.length; i++) {
+      var info = turnIndex[i];
+      var weight;
+      if (info.loaded) {
+        var sc = scopesByTurn[info.turn];
+        weight = sc ? Math.max(24, sc.end - sc.start) : 120;
+      } else {
+        var o = outlineByTurn[info.turn];
+        weight = estimateTurnHeight(o || info);
+      }
+      pseudo.push({ turn: info.turn, start: acc, end: acc + weight });
+      acc += weight;
+    }
+    return { scopes: pseudo, totalHeight: acc };
   }
 
   function measureAndRender() {
@@ -780,8 +1362,10 @@ function createController() {
     if (!conv) {
       if (convEl) detachConversation();
       clearNativeRail();
+      pseudoLayout = false;
       scopes = []; layout = null; activeTurn = null; hoverTurn = null; focusTurn = null; pinnedTurn = null; pinSettled = false; pinTarget = null;
-      promptByTurn = Object.create(null); responseByTurn = Object.create(null); timeByTurn = Object.create(null); durationByTurn = Object.create(null); scopeEls = Object.create(null);
+      promptByTurn = Object.create(null); responseByTurn = Object.create(null); timeByTurn = Object.create(null); durationByTurn = Object.create(null); scopeEls = Object.create(null); loadedTurnMap = Object.create(null);
+      turnInfoByTurn = Object.create(null); turnIndex = []; sliderTurns = [];
       if (tooltipEl) tooltipEl.setAttribute('data-visible', 'false');
       if (host) host.style.display = 'none';
       updateMini();
@@ -792,8 +1376,10 @@ function createController() {
     if (!column || !scroller) {
       if (convEl) detachConversation();
       clearNativeRail();
+      pseudoLayout = false;
       scopes = []; layout = null; activeTurn = null; hoverTurn = null; focusTurn = null; pinnedTurn = null; pinSettled = false; pinTarget = null;
-      promptByTurn = Object.create(null); responseByTurn = Object.create(null); timeByTurn = Object.create(null); durationByTurn = Object.create(null); scopeEls = Object.create(null);
+      promptByTurn = Object.create(null); responseByTurn = Object.create(null); timeByTurn = Object.create(null); durationByTurn = Object.create(null); scopeEls = Object.create(null); loadedTurnMap = Object.create(null);
+      turnInfoByTurn = Object.create(null); turnIndex = []; sliderTurns = [];
       if (host) host.style.display = 'none';
       if (tooltipEl) tooltipEl.setAttribute('data-visible', 'false');
       updateMini();
@@ -804,6 +1390,8 @@ function createController() {
       attachConversation(conv, column, scroller);
     }
     activeSessionKey = conv.getAttribute('data-conversation-session') || null;
+    if (sessionsSvc && !boundSession) scheduleSessionBind(0);
+    if (boundSession) readSessionSnapshot();
     syncGeometry(conv, column);
 
     var scRect = scroller.getBoundingClientRect();
@@ -835,7 +1423,7 @@ function createController() {
       var promptEl = null, respEl = null;
       for (var j = 0; j < groupEls.length; j++) {
         var ge = groupEls[j];
-        if (ge.querySelector && ge.querySelector('[data-chat-turn]')) continue; /* group row, not a leaf seat */
+        if (ge.querySelector && ge.querySelector('[data-chat-turn]')) continue;
         var kind = ge.getAttribute('data-chat-flow-kind') || '';
         if (kind === 'user' && !promptEl) promptEl = ge;
         if (kind.indexOf('assistant') === 0) respEl = ge;
@@ -877,23 +1465,126 @@ function createController() {
       if (!pinExists) pinnedTurn = null;
     }
 
+    rebuildTurnIndex(nextPrompt, nextResponse, nextTime, nextDuration);
+
     var partialHistory = false;
     try { partialHistory = !!conv.querySelector('[data-chat-history]'); } catch (eHist) { partialHistory = false; }
     panel.setAttribute('data-partial', partialHistory ? 'true' : 'false');
-    if (hintEl) hintEl.textContent = partialHistory ? strings.partialHint : strings.tipHint;
-    updateNativeRail(conv, scopes.length > 0 && !partialHistory);
-    updateCount(scopes.length);
+    if (hintEl) {
+      if (outlineSource === 'outline') hintEl.textContent = strings.outlineHint(turnIndex.length, scopes.length);
+      else hintEl.textContent = partialHistory ? strings.partialHint : strings.tipHint;
+    }
+    updateNativeRail(conv, scopes.length > 0 && (!partialHistory || outlineSource === 'outline'));
+    updateCount(turnIndex.length);
     updateMini();
 
     var mapH = 0;
     if (!collapsed) { try { mapH = mapScroll.clientHeight; } catch (e3) { mapH = 0; } }
-    if (!mapH || mapH < 60) mapH = Math.max(120, Math.min(380, host ? host.clientHeight - 64 : 320));
+    if (!mapH || mapH < 60) mapH = Math.max(120, Math.min(MAX_MAP_HEIGHT, host ? host.clientHeight - 190 : MAX_MAP_HEIGHT));
+    if (mapH > MAX_MAP_HEIGHT) mapH = MAX_MAP_HEIGHT;
     var totalHeight = Math.max(1, scroller.scrollHeight || 0);
-    var nextLayout = layoutScopes(scopes, totalHeight, mapH, { minHeight: MIN_HEIGHT, gap: GAP });
-    layout = nextLayout;
+    var hasUnloaded = false;
+    for (var ui = 0; ui < turnIndex.length; ui++) { if (!turnIndex[ui].loaded) { hasUnloaded = true; break; } }
+    pseudoLayout = outlineSource === 'outline' && hasUnloaded && turnIndex.length > 0;
+    if (pseudoLayout) {
+      var pseudo = buildPseudoScopes();
+      // Default keeps >=56px (so the single-line prompt stays visible); minimal edges
+      // are 15px each inside a 1px border: 32px total keeps START/END non-overlapping.
+      layout = layoutScopes(pseudo.scopes, pseudo.totalHeight, mapH, { minHeight: density === 'minimal' ? 32 : 56, gap: GAP });
+    } else {
+      layout = layoutScopes(scopes, totalHeight, mapH, { minHeight: density === 'minimal' ? 40 : MIN_HEIGHT, gap: GAP });
+    }
+    if (collapsed) { if (layout) layout.trackHeight = 1; }
     renderTrack();
+    updateSearchOutput();
+    updateJumpUi(true);
     updateScrollUi();
     if (!collapsed && layout.overflow && activeTurn !== null) ensureActiveVisible();
+  }
+
+  function refresh() { if (!disposed) measureAndRender(); }
+
+  function buildScopeEl(block) {
+    var info = infoFor(block.turn);
+    var userTime = info.userTime || '';
+    var replyTime = info.replyTime || '';
+    var loaded = !!info.loaded || !!loadedTurnMap[block.turn];
+    var scopeEl = document.createElement('div');
+    scopeEl.className = 'scope';
+    scopeEl.setAttribute('data-sm-scope', '');
+    scopeEl.setAttribute('data-turn', String(block.turn));
+    scopeEl.setAttribute('data-active', block.turn === activeTurn ? 'true' : 'false');
+    scopeEl.setAttribute('data-loaded', loaded ? 'true' : 'false');
+    scopeEl.style.top = Math.round(block.top) + 'px';
+    scopeEl.style.height = Math.max(1, Math.round(block.height)) + 'px';
+    var size = block.height >= 72 ? 'tall' : block.height >= 44 ? 'mid' : 'tiny';
+    scopeEl.setAttribute('data-size', size);
+    if (flashTurn === block.turn) scopeEl.setAttribute('data-flash', 'true');
+
+    var startLabel = strings.jumpStart(block.turn, userTime || (loaded ? strings.noTime : strings.unloaded));
+    var endLabel = strings.jumpEnd(block.turn, replyTime || (loaded ? strings.noTime : strings.unloaded));
+    var startBtn = document.createElement('button');
+    startBtn.type = 'button';
+    startBtn.className = 'edge start';
+    startBtn.setAttribute('data-sm-edge', 'start');
+    startBtn.setAttribute('aria-label', startLabel);
+    startBtn.setAttribute('title', startLabel);
+    startBtn.setAttribute('aria-describedby', 'dsh-sm-tooltip');
+    startBtn.innerHTML = '<span class="turn-tag">T' + block.turn + '</span>' +
+      (userTime ? '<span class="edge-clock" data-sm-edge-time="user">' + esc(userTime) + '</span>' : '') +
+      '<span class="edge-word">' + esc(strings.startLabel) + '</span><span class="edge-chevron" aria-hidden="true">▲</span>';
+    var endBtn = document.createElement('button');
+    endBtn.type = 'button';
+    endBtn.className = 'edge end';
+    endBtn.setAttribute('data-sm-edge', 'end');
+    endBtn.setAttribute('aria-label', endLabel);
+    endBtn.setAttribute('title', endLabel);
+    endBtn.setAttribute('aria-describedby', 'dsh-sm-tooltip');
+    endBtn.innerHTML = (replyTime ? '<span class="edge-clock" data-sm-edge-time="reply">' + esc(replyTime) + '</span>' : '') +
+      '<span class="edge-word">' + esc(strings.endLabel) + '</span><span class="edge-chevron" aria-hidden="true">▼</span>';
+
+    scopeEl.appendChild(startBtn);
+    scopeEl.appendChild(endBtn);
+    if (density === 'default') {
+      var body = document.createElement('div');
+      body.className = 'body';
+      var promptText = info.prompt || '';
+      body.innerHTML = '<div class="prev prompt">' + esc(promptText || strings.noPrompt) + '</div>';
+      scopeEl.appendChild(body);
+    }
+    return scopeEl;
+  }
+
+  function renderVisibleScopes() {
+    if (!track || !layout) return;
+    var old = track.querySelectorAll('[data-sm-scope]');
+    for (var i = 0; i < old.length; i++) { if (old[i].parentNode) old[i].parentNode.removeChild(old[i]); }
+    scopeEls = Object.create(null);
+    var blocks = layout.blocks || [];
+    if (collapsed || blocks.length === 0) return;
+    var selected;
+    if (blocks.length <= VIRTUAL_THRESHOLD) {
+      selected = blocks;
+    } else {
+      var viewTop = mapScroll.scrollTop || 0;
+      var viewH = mapScroll.clientHeight || 0;
+      var overscan = Math.max(80, viewH * 0.6);
+      var lo = viewTop - overscan;
+      var hi = viewTop + viewH + overscan;
+      selected = [];
+      for (var b = 0; b < blocks.length; b++) {
+        var bb = blocks[b];
+        if (bb.top + bb.height >= lo && bb.top <= hi) selected.push(bb);
+      }
+      if (selected.length === 0) selected = blocks.slice(0, Math.min(20, blocks.length));
+    }
+    for (var s = 0; s < selected.length; s++) {
+      var block = selected[s];
+      var el = buildScopeEl(block);
+      track.appendChild(el);
+      scopeEls[block.turn] = el;
+    }
+    if (hoverTurn !== null && !scopeEls[hoverTurn]) { hoverTurn = null; hideTooltip(); }
   }
 
   function renderTrack() {
@@ -914,62 +1605,28 @@ function createController() {
     emptyEl.style.display = 'none';
     mapScroll.style.display = 'block';
     track.style.height = Math.max(1, layout.trackHeight) + 'px';
-
-    for (var b = 0; b < layout.blocks.length; b++) {
-      var block = layout.blocks[b];
-      var timeInfo = timeByTurn[block.turn] || {};
-      var userTime = timeInfo.user || '';
-      var replyTime = timeInfo.reply || '';
-      var durText = durationByTurn[block.turn] || '';
-      var scopeEl = document.createElement('div');
-      scopeEl.className = 'scope tone-' + (b % 5);
-      scopeEl.setAttribute('data-sm-scope', '');
-      scopeEl.setAttribute('data-turn', String(block.turn));
-      scopeEl.setAttribute('data-active', block.turn === activeTurn ? 'true' : 'false');
-      scopeEl.style.top = Math.round(block.top) + 'px';
-      scopeEl.style.height = Math.max(1, Math.round(block.height)) + 'px';
-      var size = block.height >= 84 ? 'tall' : block.height >= 64 ? 'mid' : 'tiny';
-      scopeEl.setAttribute('data-size', size);
-      if (flashTurn === block.turn) scopeEl.setAttribute('data-flash', 'true');
-
-      var startBtn = document.createElement('button');
-      startBtn.type = 'button';
-      startBtn.className = 'edge start';
-      startBtn.setAttribute('data-sm-edge', 'start');
-      startBtn.setAttribute('aria-label', strings.jumpStart(block.turn, userTime || strings.noTime));
-      startBtn.setAttribute('title', strings.jumpStart(block.turn, userTime || strings.noTime));
-      startBtn.setAttribute('aria-describedby', 'dsh-sm-tooltip');
-      startBtn.innerHTML = '<span class="turn-tag">T' + block.turn + '</span>' +
-        (userTime ? '<span class="edge-clock" data-sm-edge-time="user">' + esc(userTime) + '</span>' : '') +
-        '<span class="edge-word">' + esc(strings.startLabel) + '</span><span class="edge-chevron" aria-hidden="true">▲</span>';
-      var endBtn = document.createElement('button');
-      endBtn.type = 'button';
-      endBtn.className = 'edge end';
-      endBtn.setAttribute('data-sm-edge', 'end');
-      endBtn.setAttribute('aria-label', strings.jumpEnd(block.turn, replyTime || strings.noTime));
-      endBtn.setAttribute('title', strings.jumpEnd(block.turn, replyTime || strings.noTime));
-      endBtn.setAttribute('aria-describedby', 'dsh-sm-tooltip');
-      endBtn.innerHTML = (replyTime ? '<span class="edge-clock" data-sm-edge-time="reply">' + esc(replyTime) + '</span>' : '') +
-        '<span class="edge-word">' + esc(strings.endLabel) + '</span><span class="edge-chevron" aria-hidden="true">▼</span>';
-
-      var body = document.createElement('div');
-      body.className = 'body';
-      var promptText = promptByTurn[block.turn] || '';
-      var responseText = responseByTurn[block.turn] || '';
-      body.innerHTML = '<div class="prev prompt">' + esc(promptText || strings.noPrompt) + '</div>' +
-        (responseText ? '<div class="prev response">' + esc(responseText) + '</div>' : '') +
-        (durText ? '<div class="prev duration">' + esc(strings.duration(durText)) + '</div>' : '');
-      scopeEl.appendChild(startBtn);
-      scopeEl.appendChild(endBtn);
-      scopeEl.appendChild(body);
-      track.appendChild(scopeEl);
-      scopeEls[block.turn] = scopeEl;
-    }
+    renderVisibleScopes();
   }
 
-  function refresh() {
-    if (disposed) return;
-    measureAndRender();
+  function scheduleMapRender() {
+    if (disposed || rafMap) return;
+    rafMap = requestAnimationFrame(function () {
+      rafMap = 0;
+      if (disposed) return;
+      if (layout && layout.blocks && layout.blocks.length > VIRTUAL_THRESHOLD && !collapsed) renderVisibleScopes();
+      if (tooltipEl && tooltipEl.getAttribute('data-visible') === 'true') {
+        var t = hoverTurn !== null ? hoverTurn : focusTurn;
+        if (t !== null && scopeEls[t]) positionTooltip(scopeEls[t]);
+        else hideTooltip();
+      }
+    });
+  }
+  function onMapScroll() { scheduleMapRender(); }
+
+  function findLayoutBlock(turn) {
+    if (!layout || !layout.blocks) return null;
+    for (var i = 0; i < layout.blocks.length; i++) if (layout.blocks[i].turn === turn) return layout.blocks[i];
+    return null;
   }
 
   function updateScrollUi() {
@@ -986,34 +1643,49 @@ function createController() {
     if (next !== activeTurn) {
       activeTurn = next;
       for (var t in scopeEls) {
-        if (Object.prototype.hasOwnProperty.call(scopeEls, t)) {
-          scopeEls[t].setAttribute('data-active', Number(t) === activeTurn ? 'true' : 'false');
-        }
+        if (has(scopeEls, t)) scopeEls[t].setAttribute('data-active', Number(t) === activeTurn ? 'true' : 'false');
       }
       updateMini();
     }
     if (scopes.length > 0 && layout.trackHeight > 0) {
-      var th = computeThumb(scopes, top, vh, layout);
-      thumbEl.style.display = 'block';
-      thumbEl.style.top = Math.round(th.top) + 'px';
-      thumbEl.style.height = Math.max(16, Math.round(th.height)) + 'px';
+      var th = null;
+      if (pseudoLayout) {
+        // layout uses pseudo (estimated) coordinates; never feed real DOM scrollTop into computeThumb here.
+        var range = computeVisibleTurnRange(scopes, top, vh);
+        if (range) th = computeThumbForTurnRange(layout, range.firstTurn, range.lastTurn);
+        else {
+          var fallbackTurn = activeTurn !== null ? activeTurn : (turnIndex.length ? turnIndex[0].turn : null);
+          if (fallbackTurn !== null) th = computeThumbForTurnRange(layout, fallbackTurn, fallbackTurn);
+        }
+      } else {
+        th = computeThumb(scopes, top, vh, layout);
+      }
+      if (th) {
+        thumbEl.style.display = 'block';
+        var maxTop = Math.max(0, layout.trackHeight - 16);
+        var yy = Math.max(0, Math.min(th.top, maxTop));
+        thumbEl.style.top = Math.round(yy) + 'px';
+        thumbEl.style.height = Math.max(16, Math.min(Math.round(th.height), Math.max(16, layout.trackHeight - yy))) + 'px';
+      } else {
+        thumbEl.style.display = 'none';
+      }
     } else {
       thumbEl.style.display = 'none';
     }
-    if (layout.overflow && activeTurn !== null) ensureActiveVisible();
+    updateJumpUi(false);
   }
 
   function ensureActiveVisible() {
     if (!mapScroll || activeTurn === null) return;
-    var el = scopeEls[activeTurn];
-    if (!el) return;
-    var top = parseFloat(el.style.top) || 0;
-    var h = parseFloat(el.style.height) || 0;
+    var block = findLayoutBlock(activeTurn);
+    if (!block) return;
+    var top = block.top, h = block.height;
     var viewH = mapScroll.clientHeight || 0;
     if (viewH <= 0) return;
     var viewTop = mapScroll.scrollTop || 0;
     if (top < viewTop + 2 || top + h > viewTop + viewH - 2) {
       mapScroll.scrollTop = Math.max(0, top + h / 2 - viewH / 2);
+      if (layout && layout.blocks && layout.blocks.length > VIRTUAL_THRESHOLD) scheduleMapRender();
     }
   }
 
@@ -1039,7 +1711,7 @@ function createController() {
   function flashScope(turn) {
     flashTurn = turn;
     for (var t in scopeEls) {
-      if (!Object.prototype.hasOwnProperty.call(scopeEls, t)) continue;
+      if (!has(scopeEls, t)) continue;
       if (Number(t) === turn) scopeEls[t].setAttribute('data-flash', 'true');
       else scopeEls[t].removeAttribute('data-flash');
     }
@@ -1048,9 +1720,9 @@ function createController() {
       timerFlash = 0;
       flashTurn = null;
       for (var k in scopeEls) {
-        if (Object.prototype.hasOwnProperty.call(scopeEls, k)) scopeEls[k].removeAttribute('data-flash');
+        if (has(scopeEls, k)) scopeEls[k].removeAttribute('data-flash');
       }
-    }, 700);
+    }, 900);
   }
 
   function jumpToEdge(turn, edge) {
@@ -1078,6 +1750,80 @@ function createController() {
     timerJump = setTimeout(function () { timerJump = 0; if (!disposed) scheduleScroll(); }, 60);
   }
 
+  function hasLoadedTurn(turn) {
+    return !!loadedTurnMap[turn] || Object.prototype.hasOwnProperty.call(loadedTurnMap, String(turn));
+  }
+  function findTurnEntry(turn) {
+    if (turnInfoByTurn[turn]) return turnInfoByTurn[turn];
+    for (var i = 0; i < outlineTurns.length; i++) if (outlineTurns[i].turn === turn) return outlineTurns[i];
+    return null;
+  }
+  function jumpToTurn(turn, edge) {
+    if (disposed || !isFiniteNumber(turn)) return;
+    if (hasLoadedTurn(turn)) { jumpToEdge(turn, edge); return; }
+    var entry = findTurnEntry(turn);
+    if (!boundSession || !entry) { setStatus(strings.loadFailed); return; }
+    var gen = ++jumpGen;
+    loadingTurn = turn;
+    setStatus(strings.loadingTurn);
+    loadTurnAndJump(turn, edge, entry, gen);
+  }
+  async function loadTurnAndJump(turn, edge, entry, gen) {
+    var ok = false;
+    try {
+      if (!hasLoadedTurn(turn) && typeof boundSession.loadThrough === 'function' && isFiniteNumber(entry.seq)) {
+        try { var thr = boundSession.loadThrough(entry.seq); if (thr && typeof thr.then === 'function') await thr; } catch (eT) {}
+        for (var a = 0; a < 25 && !disposed && gen === jumpGen; a++) {
+          refresh();
+          if (hasLoadedTurn(turn)) { ok = true; break; }
+          await sleep(70);
+        }
+      }
+      if (!ok && typeof boundSession.loadOlder === 'function') {
+        var stalls = 0;
+        for (var p = 0; p < 60 && !disposed && gen === jumpGen; p++) {
+          refresh();
+          if (hasLoadedTurn(turn)) { ok = true; break; }
+          var snap = null;
+          try { snap = boundSession.getSnapshot ? boundSession.getSnapshot() : null; } catch (eS) { snap = null; }
+          if (snap && snap.loadingOlder) { await sleep(90); continue; }
+          if (snap && snap.hasMore === false) break;
+          var beforeCount = scopes.length;
+          var beforeMin = scopes.length ? scopes[0].turn : null;
+          try {
+            var pr = boundSession.loadOlder();
+            if (pr && typeof pr.then === 'function') await pr;
+          } catch (eL) {}
+          var progressed = false;
+          for (var w = 0; w < 30 && !disposed && gen === jumpGen; w++) {
+            await sleep(65);
+            refresh();
+            if (hasLoadedTurn(turn)) { ok = true; break; }
+            if (scopes.length !== beforeCount || (scopes.length && scopes[0].turn !== beforeMin)) { progressed = true; break; }
+            var s2 = null;
+            try { s2 = boundSession.getSnapshot ? boundSession.getSnapshot() : null; } catch (eS2) { s2 = null; }
+            if (s2 && !s2.loadingOlder) break;
+          }
+          if (ok) break;
+          if (progressed) { stalls = 0; continue; }
+          stalls++;
+          if (stalls >= 2) break;
+        }
+      }
+    } finally {
+      if (gen === jumpGen && !disposed) {
+        loadingTurn = null;
+        if (ok) {
+          refresh();
+          jumpToEdge(turn, edge);
+          setStatus('');
+        } else {
+          setStatus(strings.loadFailed);
+        }
+      }
+    }
+  }
+
   function onWindowResize() {
     if (disposed || rafResize) return;
     rafResize = requestAnimationFrame(function () {
@@ -1086,12 +1832,14 @@ function createController() {
     });
   }
 
+  function onWindowPointerUp() { sliderDragging = false; }
+
   function onKeyDown(ev) {
     if (disposed || !ev) return;
     if (ev.isComposing || ev.keyCode === 229 || ev.repeat) return;
     if (ev.key === 'Escape' && dragState) { if (ev.preventDefault) ev.preventDefault(); onDragCancel(); return; }
     var navKey = ev.key ? String(ev.key) : '';
-    if (!ev.altKey && !ev.ctrlKey && !ev.metaKey && /^(PageUp|PageDown|ArrowUp|ArrowDown|Home|End| )$/.test(navKey) && !isEditableEvent(ev)) {
+    if (!ev.altKey && !ev.ctrlKey && !ev.metaKey && /^(PageUp|PageDown|ArrowUp|ArrowDown|Home|End)$/.test(navKey) && !isEditableEvent(ev)) {
       clearPin();
       return;
     }
@@ -1099,7 +1847,7 @@ function createController() {
     var key = ev.key ? String(ev.key).toLowerCase() : '';
     if (key !== 'm' && ev.code !== 'KeyM') return;
     if (isEditableEvent(ev)) return;
-    if (!host || host.style.display === 'none' || !scopes.length) return;
+    if (!host || host.style.display === 'none' || !turnIndex.length) return;
     ev.preventDefault();
     setCollapsed(!collapsed, true);
   }
@@ -1109,7 +1857,9 @@ function createController() {
     ensureGlobalStyle();
     buildDom();
     window.addEventListener('resize', onWindowResize, { passive: true });
+    window.addEventListener('pointerup', onWindowPointerUp, { passive: true });
     document.addEventListener('keydown', onKeyDown, true);
+    bindSessions();
     if (typeof MutationObserver === 'function') {
       bodyObs = new MutationObserver(function () {
         if (disposed || timerBodyObs) return;
@@ -1131,57 +1881,98 @@ function createController() {
   function dispose() {
     if (disposed) return;
     disposed = true;
+    jumpGen++;
     window.removeEventListener('resize', onWindowResize);
+    window.removeEventListener('pointerup', onWindowPointerUp);
     document.removeEventListener('keydown', onKeyDown, true);
     dragState = null;
     removeDragListeners();
     detachAll();
+    detachSessions();
     clearNativeRail();
     if (rafScroll) { try { cancelAnimationFrame(rafScroll); } catch (e) {} rafScroll = 0; }
     if (rafMeasure) { try { cancelAnimationFrame(rafMeasure); } catch (e2) {} rafMeasure = 0; }
     if (rafResize) { try { cancelAnimationFrame(rafResize); } catch (e3) {} rafResize = 0; }
+    if (rafMap) { try { cancelAnimationFrame(rafMap); } catch (e4) {} rafMap = 0; }
     if (timerMeasure) { clearTimeout(timerMeasure); timerMeasure = 0; }
     if (timerAdopt) { clearTimeout(timerAdopt); timerAdopt = 0; }
     if (timerFlash) { clearTimeout(timerFlash); timerFlash = 0; }
     if (timerPin) { clearTimeout(timerPin); timerPin = 0; }
     if (timerJump) { clearTimeout(timerJump); timerJump = 0; }
     if (timerBodyObs) { clearTimeout(timerBodyObs); timerBodyObs = 0; }
+    if (timerSessionBind) { clearTimeout(timerSessionBind); timerSessionBind = 0; }
+    if (timerSessionSnap) { clearTimeout(timerSessionSnap); timerSessionSnap = 0; }
+    if (timerSearch) { clearTimeout(timerSearch); timerSearch = 0; }
+    if (timerSlider) { clearTimeout(timerSlider); timerSlider = 0; }
+    if (statusTimer) { clearTimeout(statusTimer); statusTimer = 0; }
+    for (var sti = 0; sti < sleepTimers.length; sti++) { try { clearTimeout(sleepTimers[sti]); } catch (eSleep) {} }
+    sleepTimers = [];
     if (host && host.parentNode) {
-      try { host.parentNode.removeChild(host); } catch (e4) {}
+      try { host.parentNode.removeChild(host); } catch (e5) {}
     }
     if (globalStyle && globalStyleOwned && globalStyle.parentNode) {
-      try { globalStyle.parentNode.removeChild(globalStyle); } catch (e5) {}
+      try { globalStyle.parentNode.removeChild(globalStyle); } catch (e6) {}
     }
     globalStyle = null; globalStyleOwned = false;
-    host = shadow = panel = titleEl = countEl = toggleBtn = mapScroll = track = thumbEl = tooltipEl = emptyEl = miniEl = hintEl = null;
-    headerEl = dockBtn = youBarEl = replyBarEl = miniEl = null;
+    host = shadow = panel = titleEl = countEl = toggleBtn = densityBtn = mapScroll = track = thumbEl = tooltipEl = emptyEl = miniEl = hintEl = null;
+    headerEl = youBarEl = replyBarEl = toolsEl = jumpInput = jumpReadoutEl = searchInput = searchClearBtn = searchCountEl = searchResultsEl = statusEl = null;
     scopeEls = {}; scopes = []; layout = null; activeTurn = null; hoverTurn = null; focusTurn = null; pinnedTurn = null; pinTarget = null; pinSettled = false; activeSessionKey = null;
-    timeByTurn = Object.create(null); durationByTurn = Object.create(null);
+    timeByTurn = Object.create(null); durationByTurn = Object.create(null); turnInfoByTurn = Object.create(null); turnIndex = []; sliderTurns = []; loadedTurnMap = Object.create(null);
+    promptByTurn = Object.create(null); responseByTurn = Object.create(null); searchResults = []; lastSearchSig = ''; lastSnapRef = null; lastTimingsRef = null; lastEventRevision = -1; lastEventChangeKind = null;
+    snapTimingsByTurn = Object.create(null); eventTimingsByTurn = Object.create(null); timingsByTurn = Object.create(null);
     if (window[GUARD] && window[GUARD].dispose === dispose) {
-      try { delete window[GUARD]; } catch (e6) { window[GUARD] = undefined; }
+      try { delete window[GUARD]; } catch (e7) { window[GUARD] = undefined; }
     }
   }
 
-  return { mount: mount, dispose: dispose, refresh: refresh };
+  function debugInfo(verbose) {
+    var allowDetail = verbose === true && window.__dshSessionMinimapDebug === true;
+    var snap = null;
+    try { snap = boundSession && boundSession.getSnapshot ? boundSession.getSnapshot() : null; } catch (e) {}
+    var tt = timingsFaceOf(snap);
+    var sample = null;
+    for (var k in timingsByTurn) { if (has(timingsByTurn, k)) { sample = { turn: k, startTime: timingsByTurn[k].startTime, endTime: timingsByTurn[k].endTime }; break; } }
+    var out = {
+      hasSessionsSvc: !!sessionsSvc, hasBoundSession: !!boundSession,
+      outlineSource: outlineSource, outlineCount: outlineTurns.length, timingsCount: timingCount(timingsByTurn),
+      topTimingsType: snap && snap.turnTimings ? Object.prototype.toString.call(snap.turnTimings) : null,
+      topTimingsSize: snap && snap.turnTimings && typeof snap.turnTimings.size === 'number' ? snap.turnTimings.size : null,
+      viaTimingsType: tt ? Object.prototype.toString.call(tt) : null,
+      viaTimingsSize: tt && typeof tt.size === 'number' ? tt.size : null,
+      chatLegacy: !!(snap && snap.chat && snap.chat.legacy),
+      chatLegacySize: snap && snap.chat && snap.chat.legacy && snap.chat.legacy.turnTimings && typeof snap.chat.legacy.turnTimings.size === 'number' ? snap.chat.legacy.turnTimings.size : null,
+      sameRef: !!(snap && tt === lastTimingsRef),
+      hasEventSource: !!(boundSession && boundSession.eventSource && typeof boundSession.eventSource.getSnapshot === 'function'),
+      hasLoadThrough: !!(boundSession && typeof boundSession.loadThrough === 'function'),
+      hasLoadOlder: !!(boundSession && typeof boundSession.loadOlder === 'function'),
+      eventRevision: lastEventRevision,
+      lastEventChangeKind: lastEventChangeKind,
+      eventTimingsCount: timingCount(eventTimingsByTurn),
+      snapTimingsCount: timingCount(snapTimingsByTurn)
+    };
+    // Default is counts/types only (no session id, snapshot keys or user text).
+    // Tests that explicitly set window.__dshSessionMinimapDebug = true and call
+    // debug(true) may inspect session id / snapshot shape / one timing sample.
+    if (allowDetail) {
+      out.sessionId = sessionId;
+      out.snapKeys = snap ? Object.keys(snap).slice(0, 30) : null;
+      out.sample = sample;
+    }
+    return out;
+  }
+
+  return { mount: mount, dispose: dispose, refresh: refresh, debug: debugInfo };
 }
 
 var __controller = null;
 
 function apply(ctx) {
   if (window[GUARD] && typeof window[GUARD].dispose === 'function') {
-    try { window[GUARD].dispose(); } catch (eGuard) {}
+    try { window[GUARD].dispose(); } catch (e0) {}
+    window[GUARD] = undefined;
   }
-  if (!document || !document.body) return function () {};
-  var controller = createController();
-  __controller = controller;
-  var guard = {
-    version: VERSION,
-    mounted: true,
-    apply: apply,
-    dispose: controller.dispose,
-    refresh: controller.refresh,
-    __internals: INTERNALS
-  };
+  var controller = createController(ctx);
+  var guard = { version: VERSION, dispose: controller.dispose, controller: controller };
   window[GUARD] = guard;
   try { controller.mount(); } catch (err) {
     try { controller.dispose(); } catch (eDis) {}

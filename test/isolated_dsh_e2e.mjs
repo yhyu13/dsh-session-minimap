@@ -14,9 +14,9 @@ const PLUGIN_DIR = path.resolve(HERE, '..')
 const WORKSPACE_ROOT = path.resolve(PLUGIN_DIR, '..')
 const UI_DRIVER = path.join(HERE, 'dsh_e2e_ui.py')
 const DSH_CMD = process.env.DSH_E2E_CMD || 'C:/Users/yuhang/AppData/Local/Programs/DeepSeek Harness/resources/runtime/cli/bin/dsh.cmd'
-const EVIDENCE_DIR = process.env.DSH_E2E_OUT || path.resolve(PLUGIN_DIR, '..', 'specs', '003-session-minimap-v2', 'evidence')
+const EVIDENCE_DIR = process.env.DSH_E2E_OUT || path.resolve(PLUGIN_DIR, '..', 'specs', '004-session-minimap-v3', 'evidence')
 const SHOTS_DIR = path.join(EVIDENCE_DIR, 'screenshots')
-const REQUIRED_SHOTS = ['dsh-v2-01-expanded.png', 'dsh-v2-02-hover-times.png', 'dsh-v2-03-collapsed.png', 'dsh-v2-04-dock-left.png']
+const REQUIRED_SHOTS = ['dsh-v3-01-floating-default.png', 'dsh-v3-02-tooltip-date.png', 'dsh-v3-03-search-results.png', 'dsh-v3-04-minimal.png', 'dsh-v3-05-collapsed.png']
 const KEEP = process.env.DSH_E2E_KEEP === '1'
 const sleep = (ms) => new Promise(r => setTimeout(r, ms))
 const redact = (s) => String(s || '').replace(/token=[A-Za-z0-9._~%+/-]+/g, 'token=[REDACTED]')
@@ -86,10 +86,10 @@ async function main() {
     const bundleSrc = fs.readFileSync(path.join(PLUGIN_DIR, 'lib', 'client.js'), 'utf8')
     const versionMatch = /var VERSION = '([^']+)'/.exec(bundleSrc)
     const bundleVersion = versionMatch ? versionMatch[1] : null
-    record('plugin-version-0.2.0', pluginVersion === '0.2.0', 'plugin package.json version is 0.2.0', { packageVersion: pluginVersion })
-    record('bundle-version-0.2.0', bundleVersion === '0.2.0', 'built client bundle reports version 0.2.0', { bundleVersion })
-    const v2Marker = bundleSrc.includes('data-sm-you-bar') && bundleSrc.includes('data-sm-reply-bar')
-    record('v2-bundle-marker', v2Marker, 'built client bundle contains v2 YOU/REPLY bar markers', { dataSmYouBar: bundleSrc.includes('data-sm-you-bar'), dataSmReplyBar: bundleSrc.includes('data-sm-reply-bar') })
+    record('plugin-version-0.3.0', pluginVersion === '0.3.0', 'plugin package.json version is 0.3.0', { packageVersion: pluginVersion })
+    record('bundle-version-0.3.0', bundleVersion === '0.3.0', 'built client bundle reports version 0.3.0', { bundleVersion })
+    const v3Marker = bundleSrc.includes('data-sm-tools') && bundleSrc.includes('data-sm-search') && bundleSrc.includes('data-sm-jump')
+    record('v3-bundle-marker', v3Marker, 'built client bundle contains v3 tools/search/jump/density markers', { dataSmTools: bundleSrc.includes('data-sm-tools'), dataSmSearch: bundleSrc.includes('data-sm-search'), dataSmJump: bundleSrc.includes('data-sm-jump') })
     // Minimal workspace registry pointing at the throw-away work dir (no copied sessions).
     const wsId = crypto.randomUUID()
     const now = new Date().toISOString()
@@ -128,14 +128,14 @@ async function main() {
     await sleep(700)
     if (!KEEP) { try { fs.rmSync(tempRoot, { recursive: true, force: true }) } catch {} }
     const ok = steps.length > 0 && steps.every(s => s.ok) && !!(report && report.ok)
-    const shotNames = fs.existsSync(SHOTS_DIR) ? fs.readdirSync(SHOTS_DIR).filter(f => /^dsh-v2-.*\.png$/.test(f)) : []
+    const shotNames = fs.existsSync(SHOTS_DIR) ? fs.readdirSync(SHOTS_DIR).filter(f => /^dsh-v3-.*\.png$/.test(f)) : []
     const shotSizes = {}
     for (const f of shotNames) { try { shotSizes[f] = fs.statSync(path.join(SHOTS_DIR, f)).size } catch {} }
     const missingShots = REQUIRED_SHOTS.filter(f => !shotSizes[f] || shotSizes[f] < 15 * 1024)
-    record('required-screenshots', missingShots.length === 0, 'all four v2 screenshots exist and are >= 15KB', { required: REQUIRED_SHOTS, sizes: shotSizes, missingOrSmall: missingShots })
+    record('required-screenshots', missingShots.length === 0, 'all five v3 screenshots exist and are >= 15KB', { required: REQUIRED_SHOTS, sizes: shotSizes, missingOrSmall: missingShots })
     const okFinal = steps.every(s => s.ok) && !!(report && report.ok)
     const evidence = {
-      version: 2, ok: okFinal, startedAt: startedAt.toISOString(), finishedAt: new Date().toISOString(),
+      version: 3, ok: okFinal, startedAt: startedAt.toISOString(), finishedAt: new Date().toISOString(),
       pluginDir: PLUGIN_DIR, pluginVersion, dshCmd: DSH_CMD, tempRoot: KEEP ? tempRoot : '[removed]',
       hostOutTail: redact(fs.existsSync(hostOut) ? fs.readFileSync(hostOut, 'utf8').slice(-2000) : ''),
       hostErrTail: redact(fs.existsSync(hostErr) ? fs.readFileSync(hostErr, 'utf8').slice(-2000) : ''),

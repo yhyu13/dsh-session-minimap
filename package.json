@@ -1,7 +1,7 @@
 {
   "name": "dsh-session-minimap",
-  "version": "0.2.0",
-  "description": "Semantic session mini map for DeepSeek Harness: verbose per-turn scope blocks with start/end jump, user/reply timestamps and duration, edge highlights, drag and left/right dock, active highlight and viewport thumb.",
+  "version": "0.3.0",
+  "description": "Semantic session mini map for DeepSeek Harness: floating full-history turn map from host turnOutline, dated start/end timestamps, quick jump slider and excerpt search, Minimal/Default density, strong highlights and viewport thumb.",
   "type": "module",
   "main": "lib/index.js",
   "exports": {
