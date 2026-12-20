@@ -6,7 +6,7 @@ import * as core from '../src/core.js'
 
 const { plugin, window, logs, loadCalls } = loadBundle()
 const internals = plugin.__internals
-const names = ['groupTurnRects', 'layoutScopes', 'computeScrollTarget', 'computeActiveTurn', 'computeThumb', 'buildPreview', 'cleanClockText', 'parseClockMinutes', 'formatClockDuration', 'nextDockMode', 'normalizeDockState', 'snapDockMode', 'clampPanelPosition', 'normalizeDensity', 'nextDensity', 'normalizeOutline', 'formatEventDateTime', 'formatDurationRange', 'estimateTurnHeight', 'searchTurns', 'computeVisibleTurnRange', 'computeThumbForTurnRange', 'foldTurnTimings']
+const names = ['groupTurnRects', 'layoutScopes', 'computeScrollTarget', 'computeActiveTurn', 'computeThumb', 'buildPreview', 'cleanClockText', 'parseClockMinutes', 'formatClockDuration', 'nextDockMode', 'normalizeDockState', 'snapDockMode', 'clampPanelPosition', 'normalizeDensity', 'nextDensity', 'normalizeOutline', 'formatEventDateTime', 'formatDurationRange', 'estimateTurnHeight', 'searchTurns', 'computeVisibleTurnRange', 'computeThumbForTurnRange', 'foldTurnTimings', 'normalizePanelSize']
 const plain = (value) => JSON.parse(JSON.stringify(value))
 
 test('bundle registers through ModuleLoader once and exports apply/inject/version', () => {
@@ -14,8 +14,8 @@ test('bundle registers through ModuleLoader once and exports apply/inject/versio
   assert.equal(window.__dshSessionMinimapBundle__, true)
   assert.equal(typeof plugin.apply, 'function')
   assert.deepEqual(plain(plugin.inject), ['sessions'])
-  assert.equal(plugin.version, '0.3.0')
-  assert.equal(internals.version, '0.3.0')
+  assert.equal(plugin.version, '0.4.0')
+  assert.equal(internals.version, '0.4.0')
   assert.deepEqual(logs, [])
 })
 

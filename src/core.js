@@ -133,7 +133,7 @@ export function groupTurnRects(rects) {
  * @param {{turn:number,start:number,end:number}[]} scopes
  * @param {number} totalHeight
  * @param {number} availableHeight
- * @param {{minHeight?:number, gap?:number}} [options]
+ * @param {{minHeight?:number, gap?:number, compact?:boolean}} [options]
  * @returns {{
  *   trackHeight: number,
  *   overflow: boolean,
@@ -147,6 +147,7 @@ export function layoutScopes(scopes, totalHeight, availableHeight, options) {
     ? Math.max(0, opts.minHeight)
     : DEFAULT_OPTIONS.minHeight;
   const gap = isFiniteNumber(opts.gap) ? Math.max(0, opts.gap) : DEFAULT_OPTIONS.gap;
+  const compact = opts.compact === true;
   const avail = isFiniteNumber(availableHeight) ? Math.max(0, availableHeight) : 0;
 
   const list = normalizeScopes(scopes);
@@ -186,7 +187,11 @@ export function layoutScopes(scopes, totalHeight, availableHeight, options) {
   let heights;
   let trackHeight;
   let overflow;
-  if (sumDesired <= blockBudget) {
+  if (compact) {
+    heights = list.map(() => minHeight);
+    trackHeight = minHeight * n + gap * (n - 1);
+    overflow = trackHeight > avail + 1e-6;
+  } else if (sumDesired <= blockBudget) {
     const extra = blockBudget - sumDesired;
     heights = desired.map((h, i) =>
       h + (sumRaw > 0 ? (extra * raw[i]) / sumRaw : extra / n),
@@ -516,6 +521,27 @@ export function normalizeDockState(raw, viewportWidth, viewportHeight, minVisibl
   const x = isFiniteNumber(src.x) ? clamp(Math.round(src.x), 0, maxX) : null;
   const y = isFiniteNumber(src.y) ? clamp(Math.round(src.y), 0, maxY) : null;
   return { mode: 'float', x, y };
+}
+
+/**
+ * Normalize a persisted custom panel size. Missing/invalid axes become null
+ * (use the density/default height); finite values are rounded and clamped to
+ * the supported range, then further bounded by the current viewport.
+ *
+ * @param {unknown} raw
+ * @param {number} [viewportWidth]
+ * @param {number} [viewportHeight]
+ * @returns {{w:number|null, h:number|null}}
+ */
+export function normalizePanelSize(raw, viewportWidth, viewportHeight) {
+  const src = raw && typeof raw === 'object' ? /** @type {Record<string, unknown>} */ (raw) : {};
+  const vw = isFiniteNumber(viewportWidth) ? Math.max(0, viewportWidth) : 0;
+  const vh = isFiniteNumber(viewportHeight) ? Math.max(0, viewportHeight) : 0;
+  let w = isFiniteNumber(src.w) && src.w > 0 ? clamp(Math.round(src.w), 200, 600) : null;
+  let h = isFiniteNumber(src.h) && src.h > 0 ? clamp(Math.round(src.h), 260, 840) : null;
+  if (w !== null && vw > 0) w = Math.max(160, Math.min(w, Math.max(160, vw - 16)));
+  if (h !== null && vh > 0) h = Math.max(220, Math.min(h, Math.max(220, vh - 16)));
+  return { w, h };
 }
 
 /**

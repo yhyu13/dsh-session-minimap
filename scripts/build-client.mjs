@@ -24,10 +24,10 @@ const out = [
   '      factory: function (require) {',
   '        var module = { exports: {} };',
   '        var exports = module.exports;',
-  "        var VERSION = '0.3.0';",
+  "        var VERSION = '0.4.0';",
   '        var INTERNALS = {};',
   core,
-  runtimeFixed.replace('var __controller = null;', "INTERNALS = { version: VERSION, groupTurnRects: groupTurnRects, layoutScopes: layoutScopes, computeScrollTarget: computeScrollTarget, computeActiveTurn: computeActiveTurn, computeThumb: computeThumb, buildPreview: buildPreview, cleanClockText: cleanClockText, parseClockMinutes: parseClockMinutes, formatClockDuration: formatClockDuration, nextDockMode: nextDockMode, normalizeDockState: normalizeDockState, snapDockMode: snapDockMode, clampPanelPosition: clampPanelPosition, normalizeDensity: normalizeDensity, nextDensity: nextDensity, normalizeOutline: normalizeOutline, formatEventDateTime: formatEventDateTime, formatDurationRange: formatDurationRange, estimateTurnHeight: estimateTurnHeight, searchTurns: searchTurns, computeVisibleTurnRange: computeVisibleTurnRange, computeThumbForTurnRange: computeThumbForTurnRange, foldTurnTimings: foldTurnTimings };\nvar __controller = null;"),
+  runtimeFixed.replace('var __controller = null;', "INTERNALS = { version: VERSION, groupTurnRects: groupTurnRects, layoutScopes: layoutScopes, computeScrollTarget: computeScrollTarget, computeActiveTurn: computeActiveTurn, computeThumb: computeThumb, buildPreview: buildPreview, cleanClockText: cleanClockText, parseClockMinutes: parseClockMinutes, formatClockDuration: formatClockDuration, nextDockMode: nextDockMode, normalizeDockState: normalizeDockState, snapDockMode: snapDockMode, clampPanelPosition: clampPanelPosition, normalizeDensity: normalizeDensity, nextDensity: nextDensity, normalizeOutline: normalizeOutline, formatEventDateTime: formatEventDateTime, formatDurationRange: formatDurationRange, estimateTurnHeight: estimateTurnHeight, searchTurns: searchTurns, computeVisibleTurnRange: computeVisibleTurnRange, computeThumbForTurnRange: computeThumbForTurnRange, foldTurnTimings: foldTurnTimings, normalizePanelSize: normalizePanelSize };\nvar __controller = null;"),
   '        exports.apply = apply;',
   "        exports.inject = ['sessions'];",
   '        exports.version = VERSION;',
@@ -43,7 +43,7 @@ const out = [
   ''
 ].join('\n')
 const requiredMarkers = [
-  "var VERSION = '0.3.0';",
+  "var VERSION = '0.4.0';",
   "exports.inject = ['sessions'];",
   'exports.__internals = INTERNALS;',
   'INTERNALS = { version: VERSION,',

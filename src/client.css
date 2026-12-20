@@ -15,6 +15,7 @@
   --sm-end-line:#f97316;
   --sm-font:var(--dsw-font-sans,system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif);
 }
+.scope[data-sm-nav="true"]{outline:2px dashed var(--sm-accent);outline-offset:1px}
 @media (prefers-color-scheme: dark){
   :host{
     --sm-bg:#151920;
@@ -82,7 +83,7 @@
 .edge-word{font-size:10px;letter-spacing:.02em;font-weight:800;opacity:.95;flex:0 0 auto}
 .edge-chevron{font-size:9px;opacity:.9;line-height:1;flex:0 0 auto}
 .edge.start .edge-chevron{margin-left:auto}
-.body{position:absolute;left:0;right:0;top:18px;bottom:18px;overflow:hidden;padding:1px 6px;pointer-events:none;display:flex;flex-direction:column;gap:1px}
+.body{position:absolute;left:0;right:0;top:18px;bottom:18px;overflow:hidden;padding:1px 6px;pointer-events:auto;cursor:zoom-in;display:flex;flex-direction:column;gap:1px}
 .scope[data-size="tiny"] .body{display:none}
 .prev{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font:500 10.5px/1.25 var(--sm-font);color:var(--sm-ink);opacity:.9}
 .panel[data-density="minimal"] .body,.panel[data-density="minimal"] .edge-word,.panel[data-density="minimal"] .bar-hint{display:none}
@@ -91,7 +92,7 @@
 .thumb{position:absolute;left:-1px;right:-1px;border-left:4px solid var(--sm-accent-strong);border-right:4px solid var(--sm-accent-strong);background:rgba(37,99,235,.14);border-radius:4px;pointer-events:none;z-index:4;display:none;box-shadow:0 0 0 1px var(--sm-bg)}
 .empty{position:absolute;inset:0;display:none;align-items:center;justify-content:center;padding:16px;text-align:center;color:var(--sm-muted);font:500 11px/1.5 var(--sm-font)}
 /* locate & search section */
-.tools{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:5px 8px 6px;border-top:1px solid var(--sm-line);background:var(--sm-bg);min-width:0}
+.tools{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:5px 20px 6px 8px;border-top:1px solid var(--sm-line);background:var(--sm-bg);min-width:0}
 .tools-head{display:flex;align-items:center;justify-content:space-between;gap:6px;min-width:0}
 .tools-title{font:800 9.5px/1.2 var(--sm-font);letter-spacing:.06em;text-transform:uppercase;color:var(--sm-muted);flex:0 0 auto}
 .status{font:600 10px/1.2 var(--sm-font);color:var(--sm-accent-strong);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
@@ -120,8 +121,24 @@
 .result mark{background:#fde68a;color:#78350f;border-radius:2px;padding:0 1px}
 .hint{flex:0 0 auto;border-top:1px solid var(--sm-line);padding:2px 8px;color:var(--sm-muted);font:600 10px/1.35 var(--sm-font);text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .drag-hint{display:none}
-.tooltip{position:fixed;z-index:20;width:284px;max-width:min(284px,calc(100vw - 16px));pointer-events:none;background:var(--sm-bg);color:var(--sm-ink);border:1.5px solid var(--sm-line);border-radius:12px;box-shadow:0 3px 0 var(--sm-line),0 10px 26px rgba(15,23,42,.16);padding:10px 11px;font-family:var(--sm-font);opacity:0;visibility:hidden}
+.tooltip{position:fixed;z-index:20;width:284px;max-width:min(284px,calc(100vw - 16px));pointer-events:auto;background:var(--sm-bg);color:var(--sm-ink);border:1.5px solid var(--sm-line);border-radius:12px;box-shadow:0 3px 0 var(--sm-line),0 10px 26px rgba(15,23,42,.16);padding:10px 11px;font-family:var(--sm-font);opacity:0;visibility:hidden;max-height:min(72vh,520px);overflow-y:auto;overscroll-behavior:contain}
 .tooltip[data-visible="true"]{opacity:1;visibility:visible}
+.tooltip.pinned{border-color:var(--sm-accent);box-shadow:0 3px 0 var(--sm-line),0 10px 24px rgba(15,23,42,.22)}
+.tooltip .tip-head{flex-wrap:wrap}
+.tooltip .preview-title{min-width:0;overflow-wrap:anywhere}
+.preview-state{display:inline-block;font:700 9.5px/1.25 var(--sm-font);color:var(--sm-accent-strong);background:var(--sm-start-bg);border:1px solid var(--sm-start-line);border-radius:4px;padding:1px 4px;vertical-align:1px}
+.preview-actions{display:flex;align-items:center;gap:4px;flex:0 0 auto;margin-left:auto}
+.preview-btn{border:1px solid var(--sm-line);background:var(--sm-soft);color:var(--sm-ink);border-radius:6px;padding:1px 5px;font:700 10px/1.5 var(--sm-font);cursor:pointer;white-space:nowrap}
+.preview-btn:hover{border-color:var(--sm-accent);color:var(--sm-accent-strong)}
+.preview-btn[aria-pressed="true"]{background:var(--sm-accent);border-color:var(--sm-accent);color:#fff}
+.preview-close{font-size:13px;line-height:1.15;padding:0 5px}
+.preview-load{margin-left:6px}
+.tooltip .tip-row{flex:0 0 auto}
+.tooltip .tip-text{white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word}
+.tooltip .tip-hint{flex:0 0 auto}
+.resize-grip{position:absolute;right:1px;bottom:1px;width:16px;height:16px;padding:0;margin:0;border:0;border-radius:0 0 13px 0;background:linear-gradient(135deg,transparent 0 42%,var(--sm-muted) 42% 48%,transparent 48% 58%,var(--sm-muted) 58% 64%,transparent 64% 74%,var(--sm-muted) 74% 80%,transparent 80%);cursor:nwse-resize;z-index:15;opacity:.85;touch-action:none;pointer-events:auto}
+.resize-grip:hover,.resize-grip:focus-visible{opacity:1;outline:2px solid var(--sm-accent);outline-offset:-2px}
+.panel[data-state="collapsed"] .resize-grip{display:none}
 .tip-head{display:flex;align-items:center;justify-content:space-between;gap:8px;font:800 12px/1.35 var(--sm-font);margin-bottom:6px}
 .tip-dur{font:700 11px/1.2 var(--sm-font);color:var(--sm-accent-strong);background:var(--sm-start-bg);border:1px solid var(--sm-start-line);border-radius:999px;padding:2px 6px;white-space:nowrap}
 .tip-row{display:grid;grid-template-columns:40px minmax(0,1fr);gap:7px;margin-top:5px;font:500 11px/1.5 var(--sm-font)}
@@ -140,7 +157,8 @@
   .result mark{background:#854d0e;color:#fef3c7}
   .result:hover,.result:focus-visible{background:#12304d}
   .edge-clock{background:rgba(15,23,42,.35)}
-  .tooltip{box-shadow:0 3px 0 var(--sm-line),0 10px 26px rgba(0,0,0,.45)}
+  .tooltip{box-shadow:0 3px 0 var(--sm-line),0 10px 24px rgba(0,0,0,.45)}
+  .preview-state{background:#12304d;color:#bae6fd;border-color:#38bdf8}
 }
 @media (prefers-reduced-motion: reduce){
   .scope,.edge,.result,.tooltip{transition:none !important}

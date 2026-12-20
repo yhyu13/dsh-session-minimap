@@ -51,6 +51,7 @@
   const loadDelay = Math.max(0, Math.min(500, Number(params.get('delay')) || 15));
   const noLoadThrough = params.get('noloadthrough') === '1';
   const failLoad = params.get('failload') === '1';
+  const longText = params.get('long') === '1';
   if (params.get('narrow') === '1') document.body.classList.add('narrow');
 
   const flow = document.querySelector('[data-chat-flow]');
@@ -77,6 +78,7 @@
     if (i === 9) return 'Turn 9 end: quantum checks complete with scroll and density tests.';
     if (i === 10) return 'Turn 10 end: the kappa needle marker appears near the reply tail.';
     if (i === 7) return 'Turn 7 end: literal <img src=x onerror=alert(2)> response stays text.';
+    if (i === 5 && longText) return 'Turn 4 end: long preview begins. ' + 'Detailed implementation notes and verification evidence for the resizable preview drawer. '.repeat(10) + 'PREVIEW_TAIL_T5';
     return 'Turn ' + i + ' end: implemented proportional scope blocks with cached measurements and viewport thumb updates.';
   }
   function timeFor(i){
@@ -236,16 +238,22 @@
     try { const conv = document.querySelector('[data-conversation-session]'); if (conv) conv.removeAttribute('data-conversation-session'); } catch (e) {}
     for (const fn of listListeners.slice()) { try { fn(); } catch (e2) {} }
   }
+  function switchSession(id){
+    currentId = id;
+    try { const conv = document.querySelector('[data-conversation-session]'); if (conv) conv.setAttribute('data-conversation-session', id); } catch (e) {}
+    for (const fn of listListeners.slice()) { try { fn(); } catch (e2) {} }
+    for (const fn of snapshotListeners.slice()) { try { fn(); } catch (e3) {} }
+  }
   const sessionsSvc = {
     list,
     binding(id){
-      if (id !== 'fixture-session-v3') return undefined;
+      if (!id) return undefined;
       return { sessionId: id, session, ctx: {} };
     }
   };
   window.__fixture = {
     totalTurns, loadedCount: () => loadedSet.size, flow, rail, scroller, outline, timings, sessions: sessionsSvc,
-    addTurn, promptFor, responseFor, timeFor, clockOf, loadedSet, setCurrentNull,
+    addTurn, promptFor, responseFor, timeFor, clockOf, loadedSet, setCurrentNull, switchSession,
     listenerCounts: () => ({ list: listListeners.length, outline: outlineListeners.length, session: snapshotListeners.length })
   };
 })();
