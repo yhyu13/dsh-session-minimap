@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DSH Session Minimap Fixture</title>
+<style>
+  :root{--dsw-alias-bg-layer-1:#ffffff;--dsw-alias-bg-layer-2:#f6f8fb;--dsw-alias-label-primary:#16202e;--dsw-alias-label-caption:#667085;--dsw-alias-border-l4:#d8dee8;--dsw-alias-state-business-primary:#2563eb;--dsw-radius-lg:10px;--dsw-elevation-panel:0 8px 24px rgba(15,23,42,.14);--dsw-font-sans:system-ui,"Segoe UI","Microsoft YaHei",sans-serif}
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;font-family:var(--dsw-font-sans);background:#eef2f7;color:var(--dsw-alias-label-primary);overflow:hidden}
+  .app{display:flex;height:100vh}
+  .left{width:240px;background:#f8fafc;border-right:1px solid #e2e8f0;padding:18px;color:#64748b}
+  [data-conversation-content]{position:relative;flex:1;display:flex;flex-direction:column;min-width:0;background:#fff}
+  .header{height:54px;flex:0 0 54px;border-bottom:1px solid #e5e7eb;display:flex;align-items:center;padding:0 24px;font-weight:650}
+  [data-conversation-scroll]{position:relative;flex:1;overflow-y:auto;overflow-x:hidden;scroll-behavior:auto}
+  [data-chat-flow]{width:760px;max-width:calc(100% - 48px);margin:0 auto;padding:26px 0 160px;display:flex;flex-direction:column;gap:14px}
+  [data-chat-turn]{flex:0 0 auto;border-radius:12px;padding:14px 16px;background:#f8fafc;border:1px solid #e5eaf1}
+  [data-chat-flow-kind="user"]{background:#eef4ff;border-color:#d5e1fb}
+  [data-chat-flow-kind="assistant-step"]{background:#ffffff}
+  [data-chat-flow-kind="turn-tail"]{padding:6px 12px;min-height:30px;background:transparent;border:0;color:#94a3b8;font-size:12px}
+  .k{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#64748b;margin-bottom:6px}
+  .t{font-size:14px;line-height:1.65}
+  .tall{min-height:220px}
+  .native-rail{position:absolute;right:14px;top:120px;width:28px;display:flex;flex-direction:column;gap:2px;z-index:7}
+  .native-rail button{width:24px;height:10px;border:0;background:transparent;padding:0;cursor:pointer}
+  .native-rail button::before{content:"";display:block;width:20px;height:2px;margin-left:auto;background:#94a3b8}
+  [data-composer-seat]{position:sticky;bottom:0;flex:0 0 auto;height:112px;background:linear-gradient(#ffffff00,#fff 22%);padding:26px 24px 14px;z-index:5}
+  .composer{height:72px;border:1px solid #d8dee8;border-radius:14px;background:#fff;display:flex;align-items:center;padding:0 16px;color:#94a3b8;box-shadow:0 4px 16px rgba(15,23,42,.06)}
+  body.narrow .left{display:none}
+  body.narrow [data-chat-flow]{width:calc(100% - 32px)}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="left">Fixture sidebar<br><small>Session minimap harness</small></aside>
+  <main data-conversation-content data-conversation-session="fixture-session-001" data-conversation-region="chat" data-content-phase="active">
+    <div class="header">Session Mini Map — Fixture</div>
+    <div data-conversation-scroll>
+      <div data-chat-flow></div>
+      <nav class="native-rail" aria-label="Turn navigation"></nav>
+      <div data-composer-seat data-conversation-region="composer"><div class="composer">Ask anything…</div></div>
+    </div>
+  </main>
+</div>
+<script>
+(function seed(){
+  const params = new URLSearchParams(location.search);
+  const rawTurns = params.get('turns');
+  const count = rawTurns === null ? 8 : Math.max(0, Math.min(500, Number(rawTurns) || 0));
+  if (params.get('narrow') === '1') document.body.classList.add('narrow');
+  const flow = document.querySelector('[data-chat-flow]');
+  if (params.get('history') === '1') {
+    const older = document.createElement('div');
+    older.setAttribute('data-chat-history', 'more');
+    older.innerHTML = '<button type="button">Load older</button>';
+    flow.appendChild(older);
+  }
+  const rail = document.querySelector('.native-rail');
+  const prompts = [
+    '请分析当前会话的性能瓶颈，并给出可执行的优化步骤',
+    'Add a mini map that highlights the current turn and shows every scope',
+    '把上一轮的测试结果整理成表格，并标出未通过项',
+    'Refactor the layout algorithm so overflow scrolls inside the panel',
+    'Explain why the active scope should follow the transcript scroll',
+    '帮我检查 spec 的验收项和任务完成度，列出还缺什么',
+    'Verify start and end edge buttons with Playwright screenshots',
+    '总结这次迭代并更新 handoff 文档'
+  ];
+  const responses = [
+    '已定位到滚动事件中的全量 DOM 扫描，建议缓存每轮 scope 的像素范围，只在结构变化时重新测量。',
+    'Implemented proportional scope blocks with cached measurements, requestAnimationFrame scroll updates and viewport thumb mapping.',
+    '测试结果如下：核心算法通过，浏览器交互通过，真实 DSH 集成待执行；未通过项已记录在表格中。',
+    'The map now scrolls internally when min-height blocks overflow, while keeping the transcript viewport thumb accurate.',
+    'Active scope is chosen by the largest intersection with the current viewport; ties go to the later turn.',
+    '当前 spec 还有验收与 review 任务未完成，下一轮将优先收敛这些 blocker。',
+    'Verified: overlay visible, scopes rendered, start/end jump works, screenshots saved for review.',
+    '本轮交付已归档到版本化目录，上一版本保持不变。'
+  ];
+  const frag = document.createDocumentFragment();
+  for (let i = 1; i <= count; i++) {
+    const idx = (i - 1) % prompts.length;
+    const prompt = prompts[idx] + ' #' + i;
+    const response = responses[idx] + ' #' + i;
+    const user = document.createElement('div');
+    user.setAttribute('data-chat-turn', String(i));
+    user.setAttribute('data-chat-flow-kind', 'user');
+    user.setAttribute('data-chat-anchor-key', 'u' + i);
+    user.innerHTML = '<div class="k">Turn ' + i + ' · You</div><div class="t"></div><button type="button" class="copy" aria-hidden="true">Copy</button>';
+    user.querySelector('.t').textContent = prompt;
+    frag.appendChild(user);
+
+    const proc = document.createElement('div');
+    proc.setAttribute('data-chat-turn', String(i));
+    proc.setAttribute('data-chat-flow-kind', 'turn-process');
+    proc.setAttribute('data-chat-anchor-key', 'p' + i);
+    const processHeight = count > 60 ? 38 : (i === 3 ? 180 : 52 + (i % 4) * 18);
+    proc.style.minHeight = processHeight + 'px';
+    proc.innerHTML = '<div class="k">Turn ' + i + ' · Process</div><div class="t">Read 3 files · ran tests · updated spec</div>';
+    frag.appendChild(proc);
+
+    const asst = document.createElement('div');
+    asst.setAttribute('data-chat-turn', String(i));
+    asst.setAttribute('data-chat-flow-kind', 'assistant-step');
+    asst.setAttribute('data-chat-anchor-key', 'a' + i);
+    const assistantHeight = count > 60 ? 66 : (i === 2 ? 260 : 110 + (i % 5) * 32);
+    asst.style.minHeight = assistantHeight + 'px';
+    asst.innerHTML = '<div class="k">Turn ' + i + ' · Assistant</div><div class="t"></div>';
+    asst.querySelector('.t').textContent = response;
+    frag.appendChild(asst);
+
+    const tail = document.createElement('div');
+    tail.setAttribute('data-chat-turn', String(i));
+    tail.setAttribute('data-chat-flow-kind', 'turn-tail');
+    tail.setAttribute('data-turn-tail', String(i));
+    tail.innerHTML = '✓ Turn ' + i + ' complete';
+    frag.appendChild(tail);
+
+    const rb = document.createElement('button');
+    rb.type = 'button';
+    rb.setAttribute('data-index', String(i - 1));
+    rb.setAttribute('aria-label', 'Jump to turn ' + i);
+    rail.appendChild(rb);
+  }
+  flow.appendChild(frag);
+  window.__fixture = { count, flow, rail, scroller: document.querySelector('[data-conversation-scroll]') };
+})();
+</script>
+<script>
+window.__ModuleLoader__ = {
+  load: function(def) {
+    try {
+      const module = { exports: {} };
+      const req = function(name) { throw new Error('fixture does not provide module ' + name); };
+      const ret = def.factory(req);
+      if (ret !== undefined) module.exports = ret;
+      window.__smPlugin = module.exports;
+      const cleanups = [];
+      const ctx = { effect: function(fn) { const d = fn(); if (typeof d === 'function') cleanups.push(d); } };
+      window.__smDispose = module.exports.apply(ctx);
+      window.__smApplyError = null;
+    } catch (err) {
+      window.__smApplyError = String(err && err.stack || err);
+    }
+  }
+};
+</script>
+<script src="../lib/client.js"></script>
+</body>
+</html>

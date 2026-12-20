@@ -1,0 +1,6 @@
+# dsh-session-minimap: semantic session mini map in the DSH web client.
+# Host half is empty; the browser half mounts a shadow-DOM overlay and measures
+# chat turn scopes from the conversation DOM. No prompt, tool or route changes.
+- insert:
+    - id: dsh-session-minimap
+      name: dsh-session-minimap
