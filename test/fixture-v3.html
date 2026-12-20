@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DSH Session Minimap Fixture v3</title>
+<style>
+  :root{--dsw-alias-bg-layer-1:#ffffff;--dsw-alias-bg-layer-2:#f6f8fb;--dsw-alias-label-primary:#16202e;--dsw-alias-label-caption:#667085;--dsw-alias-border-l4:#d8dee8;--dsw-alias-state-business-primary:#2563eb;--dsw-font-sans:system-ui,"Segoe UI","Microsoft YaHei",sans-serif}
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;font-family:var(--dsw-font-sans);background:#eef2f7;color:var(--dsw-alias-label-primary);overflow:hidden}
+  .app{display:flex;height:100vh}
+  .left{width:240px;background:#f8fafc;border-right:1px solid #e2e8f0;padding:18px;color:#64748b}
+  [data-conversation-content]{position:relative;flex:1;display:flex;flex-direction:column;min-width:0;background:#fff}
+  .header{height:54px;flex:0 0 54px;border-bottom:1px solid #e5e7eb;display:flex;align-items:center;padding:0 24px;font-weight:650}
+  [data-conversation-scroll]{position:relative;flex:1;overflow-y:auto;overflow-x:hidden;scroll-behavior:auto}
+  [data-chat-flow]{width:760px;max-width:calc(100% - 48px);margin:0 auto;padding:26px 0 160px;display:flex;flex-direction:column;gap:14px}
+  [data-chat-turn]{flex:0 0 auto;border-radius:12px;padding:14px 16px;background:#f8fafc;border:1px solid #e5eaf1}
+  [data-chat-flow-kind="user"]{background:#eef4ff;border-color:#d5e1fb}
+  [data-chat-flow-kind="assistant-step"]{background:#ffffff}
+  [data-chat-flow-kind="turn-tail"]{padding:6px 12px;min-height:30px;background:transparent;border:0;color:#94a3b8;font-size:12px}
+  .k{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#64748b;margin-bottom:6px}
+  .t{font-size:14px;line-height:1.65;white-space:pre-wrap;overflow-wrap:anywhere}
+  .native-rail{position:absolute;right:14px;top:120px;width:28px;display:flex;flex-direction:column;gap:2px;z-index:7}
+  .native-rail button{width:24px;height:10px;border:0;background:transparent;padding:0;cursor:pointer}
+  .native-rail button::before{content:"";display:block;width:20px;height:2px;margin-left:auto;background:#94a3b8}
+  [data-composer-seat]{position:sticky;bottom:0;flex:0 0 auto;height:112px;background:linear-gradient(#ffffff00,#fff 22%);padding:26px 24px 14px;z-index:5}
+  .composer{height:72px;border:1px solid #d8dee8;border-radius:14px;background:#fff;display:flex;align-items:center;padding:0 16px;color:#94a3b8;box-shadow:0 4px 16px rgba(15,23,42,.06)}
+  [data-chat-history]{width:760px;max-width:calc(100% - 48px);margin:10px auto 0;padding:6px 10px;border:1px dashed #cbd5e1;border-radius:8px;color:#64748b;font-size:12px;background:#f8fafc}
+  body.narrow .left{display:none}
+  body.narrow [data-chat-flow],body.narrow [data-chat-history]{width:calc(100% - 32px)}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="left">Fixture sidebar<br><small>Session minimap v3 harness</small></aside>
+  <main data-conversation-content data-conversation-session="fixture-session-v3" data-conversation-region="chat" data-content-phase="active">
+    <div class="header">Session Mini Map — Fixture v3</div>
+    <div data-conversation-scroll>
+      <div data-chat-flow></div>
+      <nav class="native-rail" aria-label="Turn navigation"></nav>
+      <div data-composer-seat data-conversation-region="composer"><div class="composer">Ask anything…</div></div>
+    </div>
+  </main>
+</div>
+<script>
+(function seed(){
+  const params = new URLSearchParams(location.search);
+  const totalTurns = Math.max(1, Math.min(5000, Number(params.get('turns')) || 12));
+  const requestedLoaded = Math.max(1, Math.min(totalTurns, Number(params.get('loaded')) || 8));
+  const firstLoadedInitial = totalTurns - requestedLoaded + 1;
+  const loadDelay = Math.max(0, Math.min(500, Number(params.get('delay')) || 15));
+  const noLoadThrough = params.get('noloadthrough') === '1';
+  const failLoad = params.get('failload') === '1';
+  if (params.get('narrow') === '1') document.body.classList.add('narrow');
+
+  const flow = document.querySelector('[data-chat-flow]');
+  const rail = document.querySelector('.native-rail');
+  const scroller = document.querySelector('[data-conversation-scroll]');
+  const BASE = new Date(2026, 11, 19, 23, 45, 0).getTime();
+  const timings = new Map();
+  const loadedSet = new Set();
+  const snapshotListeners = [];
+  const outlineListeners = [];
+  const outline = [];
+
+  function p2(n){ return n < 10 ? '0' + n : '' + n; }
+  function clockOf(ms){ const d = new Date(ms); return p2(d.getHours()) + ':' + p2(d.getMinutes()); }
+  function promptFor(i){
+    if (i === 2) return 'Turn 2 start: quantum flux opening and needle marker in the prompt.';
+    if (i === 5) return 'Turn 5 start: literal <b>bold</b> & <img src=x onerror=alert(1)> snippet stays text.';
+    if (i === 9) return 'Turn 9 start: layout measurements and density controls for the map.';
+    if (i === 10) return 'Turn 10 start: searching across loaded and unloaded turns.';
+    return 'Turn ' + i + ' start: discuss active layout scope preview and navigation details for this session.';
+  }
+  function responseFor(i){
+    if (i === 2) return 'Turn 2 end: response about quantum flux and the first matching line.';
+    if (i === 9) return 'Turn 9 end: quantum checks complete with scroll and density tests.';
+    if (i === 10) return 'Turn 10 end: the kappa needle marker appears near the reply tail.';
+    if (i === 7) return 'Turn 7 end: literal <img src=x onerror=alert(2)> response stays text.';
+    return 'Turn ' + i + ' end: implemented proportional scope blocks with cached measurements and viewport thumb updates.';
+  }
+  function timeFor(i){
+    const startTime = BASE + i * 11 * 60000;
+    const endTime = i === 5 ? undefined : startTime + ((i % 4 === 0 ? 60 : (i + 1)) * 60000);
+    return { startTime, endTime };
+  }
+  for (let i = 1; i <= totalTurns; i++) {
+    outline.push({ turn: i, seq: 1000 + i * 10, prompt: promptFor(i), response: responseFor(i) });
+    timings.set(i, timeFor(i));
+  }
+
+  function buildTurn(i){
+    const tm = timings.get(i) || timeFor(i);
+    const userTime = clockOf(tm.startTime);
+    const replyTime = tm.endTime === undefined ? '' : clockOf(tm.endTime);
+    const frag = document.createDocumentFragment();
+    const user = document.createElement('div');
+    user.setAttribute('data-chat-turn', String(i));
+    user.setAttribute('data-chat-flow-kind', 'user');
+    user.setAttribute('data-chat-anchor-key', 'u' + i);
+    user.innerHTML = '<div class="k">Turn ' + i + ' · You</div><div class="t"></div><div class="msg-actions" data-clock="start"><span class="time-start">' + userTime + '</span><button type="button" class="copy" aria-hidden="true">Copy</button></div>';
+    user.querySelector('.t').textContent = promptFor(i);
+    frag.appendChild(user);
+
+    const proc = document.createElement('div');
+    proc.setAttribute('data-chat-turn', String(i));
+    proc.setAttribute('data-chat-flow-kind', 'turn-process');
+    proc.setAttribute('data-chat-anchor-key', 'p' + i);
+    const processHeight = totalTurns > 80 ? 38 : (i === 3 ? 180 : 52 + (i % 4) * 18);
+    proc.style.minHeight = processHeight + 'px';
+    proc.innerHTML = '<div class="k">Turn ' + i + ' · Process</div><div class="t">Read 3 files · ran tests · updated spec</div>';
+    frag.appendChild(proc);
+
+    const asst = document.createElement('div');
+    asst.setAttribute('data-chat-turn', String(i));
+    asst.setAttribute('data-chat-flow-kind', 'assistant-step');
+    asst.setAttribute('data-chat-anchor-key', 'a' + i);
+    const assistantHeight = totalTurns > 80 ? 66 : (i === 2 ? 260 : 110 + (i % 5) * 32);
+    asst.style.minHeight = assistantHeight + 'px';
+    asst.innerHTML = '<div class="k">Turn ' + i + ' · Assistant</div><div class="t"></div>';
+    asst.querySelector('.t').textContent = responseFor(i);
+    frag.appendChild(asst);
+
+    const tail = document.createElement('div');
+    tail.setAttribute('data-chat-turn', String(i));
+    tail.setAttribute('data-chat-flow-kind', 'turn-tail');
+    tail.setAttribute('data-turn-tail', String(i));
+    const usage = '用量 ' + (10.8 + (i % 5) * 0.1).toFixed(1) + 'K tok';
+    tail.innerHTML = '<span class="tail-note">✓ Turn ' + i + ' complete</span>' +
+      (replyTime ? '<span class="end-clock" data-clock="end"><span class="usage-inner">' + usage + '</span><span class="time-end">' + replyTime + '</span></span>' : '<span class="usage">' + usage + '</span>');
+    frag.appendChild(tail);
+    return frag;
+  }
+
+  function rebuildRail(){
+    rail.innerHTML = '';
+    const nums = Array.from(loadedSet).sort((a,b)=>a-b);
+    for (const i of nums) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.setAttribute('data-index', String(i - 1));
+      b.setAttribute('aria-label', 'Jump to turn ' + i);
+      rail.appendChild(b);
+    }
+  }
+  function syncHistoryMarker(){
+    const old = scroller.querySelector('[data-chat-history]');
+    if (old) old.remove();
+    if (loadedSet.size < totalTurns) {
+      const marker = document.createElement('div');
+      marker.setAttribute('data-chat-history', '');
+      marker.textContent = 'Load earlier turns (fixture, ' + (totalTurns - loadedSet.size) + ' remaining)';
+      scroller.insertBefore(marker, flow);
+    }
+  }
+  function notifySnapshot(){
+    for (const fn of snapshotListeners.slice()) { try { fn(); } catch (e) {} }
+  }
+  function syncLoadedTimings(){
+    const m = new Map();
+    for (const i of Array.from(loadedSet).sort((a,b)=>a-b)) { if (timings.has(i)) m.set(i, timings.get(i)); }
+    snapshot.turnTimings = m;
+    snapshot.hasMore = loadedSet.size < totalTurns;
+  }
+  function onStateChange(){
+    rebuildRail();
+    syncHistoryMarker();
+    syncLoadedTimings();
+    notifySnapshot();
+  }
+  function addTurn(i){
+    if (i < 1 || i > totalTurns || loadedSet.has(i)) return false;
+    loadedSet.add(i);
+    const frag = buildTurn(i);
+    let inserted = false;
+    const children = flow.children;
+    for (let k = 0; k < children.length; k++) {
+      const t = Number(children[k].getAttribute('data-chat-turn'));
+      if (isFinite(t) && t > i) { flow.insertBefore(frag, children[k]); inserted = true; break; }
+    }
+    if (!inserted) flow.appendChild(frag);
+    onStateChange();
+    return true;
+  }
+  for (let i = firstLoadedInitial; i <= totalTurns; i++) {
+    loadedSet.add(i);
+    flow.appendChild(buildTurn(i));
+  }
+  rebuildRail();
+  syncHistoryMarker();
+
+  const snapshot = {
+    sessionId: 'fixture-session-v3',
+    turnTimings: new Map(Array.from(loadedSet).sort((a,b)=>a-b).map(i => [i, timings.get(i)])),
+    turnEnds: new Map(),
+    nodes: [],
+    hasMore: loadedSet.size < totalTurns,
+    loadingOlder: false,
+    running: false,
+    openState: 'open'
+  };
+  const outlineFace = {
+    getSnapshot(){ return outline.slice(); },
+    subscribe(fn){ outlineListeners.push(fn); return function(){ const ix = outlineListeners.indexOf(fn); if (ix >= 0) outlineListeners.splice(ix, 1); }; }
+  };
+  const session = {
+    getSnapshot(){ return snapshot; },
+    subscribe(fn){ snapshotListeners.push(fn); return function(){ const ix = snapshotListeners.indexOf(fn); if (ix >= 0) snapshotListeners.splice(ix, 1); }; },
+    projections: { faceOf(key){ return key === 'turnOutline' ? outlineFace : { getSnapshot(){ return undefined; }, subscribe(){ return function(){}; } }; } },
+    loadOlder(){
+      const missing = [];
+      for (let i = 1; i <= totalTurns; i++) if (!loadedSet.has(i)) missing.push(i);
+      const next = missing.length ? missing[missing.length - 1] : null;
+      return new Promise((resolve) => setTimeout(() => {
+        if (!failLoad && next !== null) addTurn(next);
+        snapshot.hasMore = loadedSet.size < totalTurns;
+        notifySnapshot();
+        resolve();
+      }, loadDelay));
+    }
+  };
+  if (!noLoadThrough) {
+    session.loadThrough = function(seq){
+      const found = outline.find(e => e.seq === seq);
+      return new Promise((resolve) => setTimeout(() => { if (!failLoad && found) addTurn(found.turn); snapshot.hasMore = loadedSet.size < totalTurns; resolve(); }, loadDelay));
+    };
+  }
+  let currentId = 'fixture-session-v3';
+  const listListeners = [];
+  const list = {
+    getSnapshot(){ return { current: currentId }; },
+    subscribe(fn){ listListeners.push(fn); return function(){ const ix = listListeners.indexOf(fn); if (ix >= 0) listListeners.splice(ix, 1); }; }
+  };
+  function setCurrentNull(){
+    currentId = null;
+    try { const conv = document.querySelector('[data-conversation-session]'); if (conv) conv.removeAttribute('data-conversation-session'); } catch (e) {}
+    for (const fn of listListeners.slice()) { try { fn(); } catch (e2) {} }
+  }
+  const sessionsSvc = {
+    list,
+    binding(id){
+      if (id !== 'fixture-session-v3') return undefined;
+      return { sessionId: id, session, ctx: {} };
+    }
+  };
+  window.__fixture = {
+    totalTurns, loadedCount: () => loadedSet.size, flow, rail, scroller, outline, timings, sessions: sessionsSvc,
+    addTurn, promptFor, responseFor, timeFor, clockOf, loadedSet, setCurrentNull,
+    listenerCounts: () => ({ list: listListeners.length, outline: outlineListeners.length, session: snapshotListeners.length })
+  };
+})();
+</script>
+<script>
+window.__ModuleLoader__ = {
+  load: function(def) {
+    try {
+      const module = { exports: {} };
+      const req = function(name) { throw new Error('fixture does not provide module ' + name); };
+      const ret = def.factory(req);
+      if (ret !== undefined) module.exports = ret;
+      window.__smPlugin = module.exports;
+      const ctx = {
+        effect: function(fn) { const d = fn(); if (typeof d === 'function') { /* cleanup tracked via dispose */ } },
+        get: function(name) { return name === 'sessions' ? window.__fixture.sessions : undefined; }
+      };
+      window.__smDispose = module.exports.apply(ctx);
+      window.__smApplyError = null;
+    } catch (err) {
+      window.__smApplyError = String(err && err.stack || err);
+    }
+  }
+};
+</script>
+<script src="../lib/client.js"></script>
+</body>
+</html>

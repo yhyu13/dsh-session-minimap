@@ -643,11 +643,12 @@ test('dock mode cycles right -> left -> float -> right and defaults safely', () 
   assert.equal(nextDockMode('left'), 'float');
   assert.equal(nextDockMode('float'), 'right');
   assert.equal(nextDockMode('bogus'), 'right');
-  assert.deepEqual(normalizeDockState(null, 1200, 800), { mode: 'right', x: null, y: null });
-  assert.deepEqual(normalizeDockState({ mode: 'left', x: 5, y: 6 }, 1200, 800), { mode: 'left', x: null, y: null });
+  assert.deepEqual(normalizeDockState(null, 1200, 800), { mode: 'float', x: null, y: null });
+  assert.deepEqual(normalizeDockState({ mode: 'left', x: 5, y: 6 }, 1200, 800), { mode: 'float', x: 5, y: 6 });
+  assert.deepEqual(normalizeDockState({ mode: 'right', x: 5000, y: -9 }, 1200, 800), { mode: 'float', x: 1160, y: 0 });
   assert.deepEqual(normalizeDockState({ mode: 'float', x: -20, y: 9999 }, 1200, 800), { mode: 'float', x: 0, y: 760 });
   assert.deepEqual(normalizeDockState({ mode: 'float', x: 'bad', y: NaN }, 1200, 800), { mode: 'float', x: null, y: null });
-  assert.deepEqual(normalizeDockState({ mode: 'bogus' }, 1200, 800), { mode: 'right', x: null, y: null });
+  assert.deepEqual(normalizeDockState({ mode: 'bogus' }, 1200, 800), { mode: 'float', x: null, y: null });
 });
 
 test('snapDockMode snaps only near left/right viewport edges', () => {
