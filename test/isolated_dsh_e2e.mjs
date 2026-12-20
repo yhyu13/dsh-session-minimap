@@ -14,8 +14,9 @@ const PLUGIN_DIR = path.resolve(HERE, '..')
 const WORKSPACE_ROOT = path.resolve(PLUGIN_DIR, '..')
 const UI_DRIVER = path.join(HERE, 'dsh_e2e_ui.py')
 const DSH_CMD = process.env.DSH_E2E_CMD || 'C:/Users/yuhang/AppData/Local/Programs/DeepSeek Harness/resources/runtime/cli/bin/dsh.cmd'
-const EVIDENCE_DIR = process.env.DSH_E2E_OUT || path.resolve(PLUGIN_DIR, '..', 'specs', '002-dsh-session-minimap', 'evidence')
+const EVIDENCE_DIR = process.env.DSH_E2E_OUT || path.resolve(PLUGIN_DIR, '..', 'specs', '003-session-minimap-v2', 'evidence')
 const SHOTS_DIR = path.join(EVIDENCE_DIR, 'screenshots')
+const REQUIRED_SHOTS = ['dsh-v2-01-expanded.png', 'dsh-v2-02-hover-times.png', 'dsh-v2-03-collapsed.png', 'dsh-v2-04-dock-left.png']
 const KEEP = process.env.DSH_E2E_KEEP === '1'
 const sleep = (ms) => new Promise(r => setTimeout(r, ms))
 const redact = (s) => String(s || '').replace(/token=[A-Za-z0-9._~%+/-]+/g, 'token=[REDACTED]')
@@ -50,6 +51,7 @@ async function main() {
   const record = (id, ok, detail, extra) => { steps.push({ id, ok: !!ok, detail: String(detail), ...(extra === undefined ? {} : { extra }) }); console.log((ok ? 'PASS ' : 'FAIL ') + id + ' :: ' + detail) }
   let launcher = null
   let report = null
+  let pluginVersion = null
   try {
     // Credentials are copied only into the temp home; contents are never read into evidence.
     const copied = {}
@@ -79,6 +81,15 @@ async function main() {
     const configOk = dc.code === 0 && /id:\s*dsh-session-minimap/.test(dc.stdout)
     record('plugin-installed', configOk, 'plugin linked into isolated profile and listed by --dump-config', { exitCode: dc.code, listed: configOk })
     if (!configOk) throw new Error('plugin not in composed profile config')
+    const pluginPkg = JSON.parse(fs.readFileSync(path.join(PLUGIN_DIR, 'package.json'), 'utf8'))
+    pluginVersion = pluginPkg.version || null
+    const bundleSrc = fs.readFileSync(path.join(PLUGIN_DIR, 'lib', 'client.js'), 'utf8')
+    const versionMatch = /var VERSION = '([^']+)'/.exec(bundleSrc)
+    const bundleVersion = versionMatch ? versionMatch[1] : null
+    record('plugin-version-0.2.0', pluginVersion === '0.2.0', 'plugin package.json version is 0.2.0', { packageVersion: pluginVersion })
+    record('bundle-version-0.2.0', bundleVersion === '0.2.0', 'built client bundle reports version 0.2.0', { bundleVersion })
+    const v2Marker = bundleSrc.includes('data-sm-you-bar') && bundleSrc.includes('data-sm-reply-bar')
+    record('v2-bundle-marker', v2Marker, 'built client bundle contains v2 YOU/REPLY bar markers', { dataSmYouBar: bundleSrc.includes('data-sm-you-bar'), dataSmReplyBar: bundleSrc.includes('data-sm-reply-bar') })
     // Minimal workspace registry pointing at the throw-away work dir (no copied sessions).
     const wsId = crypto.randomUUID()
     const now = new Date().toISOString()
@@ -117,17 +128,24 @@ async function main() {
     await sleep(700)
     if (!KEEP) { try { fs.rmSync(tempRoot, { recursive: true, force: true }) } catch {} }
     const ok = steps.length > 0 && steps.every(s => s.ok) && !!(report && report.ok)
+    const shotNames = fs.existsSync(SHOTS_DIR) ? fs.readdirSync(SHOTS_DIR).filter(f => /^dsh-v2-.*\.png$/.test(f)) : []
+    const shotSizes = {}
+    for (const f of shotNames) { try { shotSizes[f] = fs.statSync(path.join(SHOTS_DIR, f)).size } catch {} }
+    const missingShots = REQUIRED_SHOTS.filter(f => !shotSizes[f] || shotSizes[f] < 15 * 1024)
+    record('required-screenshots', missingShots.length === 0, 'all four v2 screenshots exist and are >= 15KB', { required: REQUIRED_SHOTS, sizes: shotSizes, missingOrSmall: missingShots })
+    const okFinal = steps.every(s => s.ok) && !!(report && report.ok)
     const evidence = {
-      version: 1, ok, startedAt: startedAt.toISOString(), finishedAt: new Date().toISOString(),
-      pluginDir: PLUGIN_DIR, dshCmd: DSH_CMD, tempRoot: KEEP ? tempRoot : '[removed]',
+      version: 2, ok: okFinal, startedAt: startedAt.toISOString(), finishedAt: new Date().toISOString(),
+      pluginDir: PLUGIN_DIR, pluginVersion, dshCmd: DSH_CMD, tempRoot: KEEP ? tempRoot : '[removed]',
       hostOutTail: redact(fs.existsSync(hostOut) ? fs.readFileSync(hostOut, 'utf8').slice(-2000) : ''),
       hostErrTail: redact(fs.existsSync(hostErr) ? fs.readFileSync(hostErr, 'utf8').slice(-2000) : ''),
       steps, ui: report,
-      screenshots: fs.readdirSync(SHOTS_DIR).filter(f => /^dsh-.*\.png$/.test(f))
+      screenshots: shotNames,
+      screenshotBytes: shotSizes
     }
-    fs.writeFileSync(path.join(EVIDENCE_DIR, 'dsh-e2e.json'), JSON.stringify(evidence, null, 2), 'utf8')
-    console.log(JSON.stringify({ ok, steps: steps.map(s => ({ id: s.id, ok: s.ok })), uiOk: report && report.ok }))
-    process.exitCode = ok ? 0 : 1
+    fs.writeFileSync(path.join(EVIDENCE_DIR, 'dsh-e2e.json'), JSON.stringify(evidence, null, 2) + '\n', 'utf8')
+    console.log(JSON.stringify({ ok: okFinal, steps: steps.map(s => ({ id: s.id, ok: s.ok })), uiOk: report && report.ok }))
+    process.exitCode = okFinal ? 0 : 1
   }
 }
 main()

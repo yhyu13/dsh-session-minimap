@@ -6,7 +6,7 @@ import * as core from '../src/core.js'
 
 const { plugin, window, logs, loadCalls } = loadBundle()
 const internals = plugin.__internals
-const names = ['groupTurnRects', 'layoutScopes', 'computeScrollTarget', 'computeActiveTurn', 'computeThumb', 'buildPreview']
+const names = ['groupTurnRects', 'layoutScopes', 'computeScrollTarget', 'computeActiveTurn', 'computeThumb', 'buildPreview', 'cleanClockText', 'parseClockMinutes', 'formatClockDuration', 'nextDockMode', 'normalizeDockState', 'snapDockMode', 'clampPanelPosition']
 const plain = (value) => JSON.parse(JSON.stringify(value))
 
 test('bundle registers through ModuleLoader once and exports apply/inject/version', () => {
@@ -14,8 +14,8 @@ test('bundle registers through ModuleLoader once and exports apply/inject/versio
   assert.equal(window.__dshSessionMinimapBundle__, true)
   assert.equal(typeof plugin.apply, 'function')
   assert.deepEqual(plain(plugin.inject), [])
-  assert.equal(plugin.version, '0.1.0')
-  assert.equal(internals.version, '0.1.0')
+  assert.equal(plugin.version, '0.2.0')
+  assert.equal(internals.version, '0.2.0')
   assert.deepEqual(logs, [])
 })
 
@@ -84,6 +84,20 @@ test('bundle computeThumb and buildPreview match src/core.js', () => {
   for (const s of samples) {
     for (const limit of [undefined, 10, 1, 0, 120]) assert.equal(internals.buildPreview(s, limit), core.buildPreview(s, limit))
   }
+})
+
+test('bundle v2 helpers match src/core.js (clock extraction, duration, dock state)', () => {
+  const clockSamples = ['14:46', '用量 10.8K tok 14:46', '12月20日 09:05', '12/20 09:05', 'no clock', '25:99', '']
+  for (const s of clockSamples) assert.equal(internals.cleanClockText(s), core.cleanClockText(s))
+  for (const pair of [['09:12', '09:13'], ['23:50', '00:10'], ['10:00', '11:30'], ['12/20 09:12', '09:13']]) {
+    for (const lang of ['zh', 'en']) assert.equal(internals.formatClockDuration(pair[0], pair[1], lang), core.formatClockDuration(pair[0], pair[1], lang))
+  }
+  for (const mode of ['right', 'left', 'float', 'bogus']) assert.equal(internals.nextDockMode(mode), core.nextDockMode(mode))
+  for (const raw of [null, { mode: 'float', x: 50, y: 70 }, { mode: 'float', x: -10, y: 9999 }, { mode: 'left', x: 5, y: 5 }]) {
+    assert.deepEqual(plain(internals.normalizeDockState(raw, 1200, 800)), core.normalizeDockState(raw, 1200, 800))
+  }
+  assert.equal(internals.snapDockMode(6, 1200, 40), core.snapDockMode(6, 1200, 40))
+  assert.deepEqual(plain(internals.clampPanelPosition({ left: -5, top: 900, width: 244, height: 300 }, 1200, 800, 8)), core.clampPanelPosition({ left: -5, top: 900, width: 244, height: 300 }, 1200, 800, 8))
 })
 
 test('bundle guard prevents a second bundle execution in the same window', () => {
