@@ -86,8 +86,8 @@ async function main() {
     const bundleSrc = fs.readFileSync(path.join(PLUGIN_DIR, 'lib', 'client.js'), 'utf8')
     const versionMatch = /var VERSION = '([^']+)'/.exec(bundleSrc)
     const bundleVersion = versionMatch ? versionMatch[1] : null
-    record('plugin-version-0.3.0', pluginVersion === '0.3.0', 'plugin package.json version is 0.3.0', { packageVersion: pluginVersion })
-    record('bundle-version-0.3.0', bundleVersion === '0.3.0', 'built client bundle reports version 0.3.0', { bundleVersion })
+    record('plugin-version-0.4.0', pluginVersion === '0.4.0', 'plugin package.json version is 0.4.0', { packageVersion: pluginVersion })
+    record('bundle-version-0.4.0', bundleVersion === '0.4.0', 'built client bundle reports version 0.4.0', { bundleVersion })
     const v3Marker = bundleSrc.includes('data-sm-tools') && bundleSrc.includes('data-sm-search') && bundleSrc.includes('data-sm-jump')
     record('v3-bundle-marker', v3Marker, 'built client bundle contains v3 tools/search/jump/density markers', { dataSmTools: bundleSrc.includes('data-sm-tools'), dataSmSearch: bundleSrc.includes('data-sm-search'), dataSmJump: bundleSrc.includes('data-sm-jump') })
     // Minimal workspace registry pointing at the throw-away work dir (no copied sessions).

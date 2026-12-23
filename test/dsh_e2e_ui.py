@@ -22,6 +22,9 @@ REQUIRED_SHOTS = [
     "dsh-v3-03-search-results.png",
     "dsh-v3-04-minimal.png",
     "dsh-v3-05-collapsed.png",
+    "dsh-v4-01-resized.png",
+    "dsh-v4-02-preview-hover.png",
+    "dsh-v4-03-preview-pinned.png",
 ]
 
 
@@ -81,8 +84,10 @@ def main():
             page.on("pageerror", lambda e: errors.append("pageerror:" + str(e)[:300]))
             page.on("console", lambda m: errors.append("console:" + m.text[:300]) if m.type == "error" else None)
             log("STAGE goto")
-            page.goto(url, wait_until="domcontentloaded", timeout=20000)
+            page.goto(url, wait_until="commit", timeout=30000)
+            log("STAGE goto-commit")
             page.wait_for_selector('[contenteditable="true"], textarea', timeout=25000)
+            log("STAGE composer-found")
             page.wait_for_timeout(1200)
             dismiss_notice(page)
             page.wait_for_timeout(500)
@@ -271,7 +276,7 @@ def main():
             }""")
             info["dom"] = {k: dom.get(k) for k in ("version", "panelState", "panelDensity", "panelDock", "hostDock", "outline", "countText", "scopes", "visibleTurns", "nativeHidden", "insideConv", "scroll")}
             add("plugin-bundle-loaded", bool(dom["host"] and dom["shadow"] and dom["guard"]), "client bundle executed in real DSH", json.dumps(dom["guard"]))
-            add("bundle-version-0.3.0", dom.get("version") == "0.3.0", "host bundle guard reports version 0.3.0", json.dumps({"version": dom.get("version"), "guard": dom.get("guard")}))
+            add("bundle-version-0.4.0", dom.get("version") == "0.4.0", "host bundle guard reports version 0.4.0", json.dumps({"version": dom.get("version"), "guard": dom.get("guard")}))
             add("overlay-mounted", dom["host"] and dom["shadow"], "shadow-DOM host mounted on real session page")
             add("scopes-match-turns", len(dom["scopes"]) >= 2 and len(dom["scopes"]) == len(dom["visibleTurns"]), "loaded scopes match visible turns", json.dumps({"scopes": len(dom["scopes"]), "visible": dom["visibleTurns"]}))
             add("outline-from-host", dom.get("outline") == "outline" and dom.get("countText", "").startswith(str(len(dom["scopes"]))), "real host turnOutline projection consumed (host data-sm-outline=outline)", json.dumps({"outline": dom.get("outline"), "count": dom.get("countText")}))
@@ -302,6 +307,56 @@ def main():
             add("tooltip-real-dates", bool(tip.get("visible") == "true" and date_re.match(tip.get("user") or "") and date_re.match(tip.get("reply") or "") and (tip.get("user") or "").startswith(tip.get("today") + " ")), "tooltip YOU/REPLY show YYYY-MM-DD HH:mm from real turnTimings", json.dumps(tip, ensure_ascii=False))
             add("tooltip-duration", bool(tip.get("duration") and ("耗时" in tip["duration"] or "duration" in tip["duration"])), "tooltip shows duration pill from host timing data", json.dumps(tip.get("duration"), ensure_ascii=False))
             add("tooltip-previews", bool("Do not call any tools" in (tip.get("text") or "")), "tooltip contains real prompt preview", json.dumps((tip.get("text") or "")[:160], ensure_ascii=False))
+            # v4: original LEFT fixed floating tooltip; pin docks outside map on the right (fallback left)
+            pv = page.evaluate("""() => {
+                const root = document.getElementById('dsh-session-minimap').shadowRoot;
+                const t = root.querySelector('[data-sm-tooltip]');
+                const wrap = root.querySelector('.mapwrap');
+                const cs = getComputedStyle(t);
+                const r = t.getBoundingClientRect(), mr = wrap.getBoundingClientRect();
+                return { visible: t.getAttribute('data-visible'), inMapwrap: !!t.closest('.mapwrap'), position: cs.position,
+                         right: Math.round(r.right), mapLeft: Math.round(mr.left),
+                         replyLength: ((t.querySelector('[data-sm-preview-text="reply"]') || {}).textContent || '').length,
+                         state: (root.querySelector('[data-sm-preview-state]') || {}).textContent || '',
+                         tail: t.textContent.includes('MINIMAP_TURN_1_DONE') };
+            }""")
+            page.screenshot(path=str(shots_dir / "dsh-v4-02-preview-hover.png"), timeout=8000)
+            info["v4Preview"] = pv
+            add("v4-preview-floating-real", bool(pv["visible"] == "true" and pv["position"] == "fixed" and not pv["inMapwrap"] and pv["right"] <= pv["mapLeft"] + 8 and pv["replyLength"] >= 300), "hover shows the LEFT fixed floating tooltip (outside mapwrap) with >=300 chars of loaded reply text from real DOM", json.dumps({"visible": pv["visible"], "inMapwrap": pv["inMapwrap"], "position": pv["position"], "right": pv["right"], "mapLeft": pv["mapLeft"], "replyLength": pv["replyLength"]}))
+            page.locator('[data-sm-tooltip] [data-sm-preview-pin]').click()
+            page.mouse.move(5, 5)
+            page.wait_for_timeout(350)
+            pinned = page.evaluate("""() => {
+                const root = document.getElementById('dsh-session-minimap').shadowRoot;
+                const p = root.querySelector('[data-sm-pinned-preview]');
+                const wrap = root.querySelector('.mapwrap');
+                const r = p.getBoundingClientRect(), mr = wrap.getBoundingClientRect();
+                return { visible: p.getAttribute('data-visible'), side: p.getAttribute('data-side'),
+                         overlap: !(r.right <= mr.left || r.left >= mr.right || r.bottom <= mr.top || r.top >= mr.bottom),
+                         state: (p.querySelector('[data-sm-preview-state]') || {}).textContent || '' };
+            }""")
+            page.screenshot(path=str(shots_dir / "dsh-v4-03-preview-pinned.png"), timeout=8000)
+            page.keyboard.press("Escape")
+            page.wait_for_timeout(250)
+            after_esc = page.evaluate("""() => document.getElementById('dsh-session-minimap').shadowRoot.querySelector('[data-sm-pinned-preview]').getAttribute('data-visible')""")
+            add("v4-preview-pin-close-real", bool(pinned.get("visible") == "true" and pinned.get("side") in ("right", "left") and not pinned.get("overlap") and after_esc == "false"), "pin docks the preview OUTSIDE mapwrap on the side, without overlapping the map; Escape closes it", json.dumps({"pinned": pinned, "afterEsc": after_esc}, ensure_ascii=False))
+            r_before = page.evaluate("""() => { const h=document.getElementById('dsh-session-minimap'); const r=h.getBoundingClientRect(); return {w:Math.round(r.width),h:Math.round(r.height)}; }""")
+            rb = page.locator('[data-sm-resize]').bounding_box()
+            page.mouse.move(rb["x"] + rb["width"] / 2, rb["y"] + rb["height"] / 2)
+            page.mouse.down()
+            page.mouse.move(rb["x"] + rb["width"] / 2 + 64, rb["y"] + rb["height"] / 2 + 50, steps=6)
+            page.wait_for_timeout(150)
+            page.mouse.up()
+            page.wait_for_timeout(300)
+            r_after = page.evaluate("""() => { const h=document.getElementById('dsh-session-minimap'); const r=h.getBoundingClientRect(); return {w:Math.round(r.width), h:Math.round(r.height), stored:localStorage.getItem('dsh-session-minimap:size')}; }""")
+            page.screenshot(path=str(shots_dir / "dsh-v4-01-resized.png"), timeout=8000)
+            page.locator('[data-sm-resize]').focus()
+            page.keyboard.press("Home")
+            page.wait_for_timeout(300)
+            r_reset = page.evaluate("""() => { const h=document.getElementById('dsh-session-minimap'); const r=h.getBoundingClientRect(); return {w:Math.round(r.width), h:Math.round(r.height), stored:localStorage.getItem('dsh-session-minimap:size')}; }""")
+            info["v4Resize"] = {"before": r_before, "after": r_after, "reset": r_reset}
+            add("v4-resize-real", bool(r_after["w"] >= r_before["w"] + 45 and r_after["h"] >= r_before["h"] + 30 and r_after.get("stored")), "real DSH: dragging the resize grip grows width & height and persists size", json.dumps(info["v4Resize"]))
+            add("v4-resize-reset-real", bool(abs(r_reset["w"] - 224) <= 2 and r_reset["stored"] is None), "Home on the resize grip resets to default 224 width and clears size storage", json.dumps(r_reset))
 
             # Search: query "turn1" should match the turn 1 response excerpt
             page.locator('[data-sm-search]').fill("turn1")
